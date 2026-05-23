@@ -388,10 +388,16 @@ class Node:
         if self.settings.transport_mode == "v2":
             assert self.manager is not None
             if recipient_did:
-                reply = await self.manager.send_envelope(envelope, recipient_did=recipient_did)
+                reply = await self.manager.send_envelope(
+                    envelope,
+                    recipient_did=recipient_did,
+                    timeout=self.settings.peer_request_timeout_s,
+                )
                 replies = [reply] if reply is not None else []
             else:
-                replies = await self.manager.broadcast_envelope(envelope)
+                replies = await self.manager.broadcast_envelope(
+                    envelope, timeout=self.settings.peer_request_timeout_s
+                )
         elif recipient_did:
             reply = await self.transport.send_envelope(
                 recipient_did=recipient_did, envelope=envelope
