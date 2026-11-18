@@ -229,10 +229,14 @@ make typecheck    # mypy strict
 
 ## Roadmap
 
-- **v0.3** — Web UI served on localhost. The CLI is great for developers; this is the first interface a non-developer can use. Accessible from the same machine or from a smartphone on the LAN.
-- **v0.4** — Persistent peer discovery beyond mDNS and manual bootstrap. Probably a DHT-based approach or rendezvous through trusted introducers.
-- **v0.5** — Multi-hop routing across the federated network. Onion-style anonymity is a longer-term consideration, not v0.5.
-- **v0.6+** — Federated learning across nodes, cross-node sharded memory (Shamir secret sharing), mobile clients (Android first, then iOS within platform constraints).
+The order changed in November 2026: Onda now aims to be useful to a single person first, with the network adding value as it grows.
+
+- **v0.3 — Onda OS and personal assistant.** A Debian-based image installed from a USB stick, configured from the phone at first boot. libp2p is the only network, phone included (js-libp2p over WebRTC, circuit relay and hole punching behind CGNAT, relays run by other Onda nodes). First-boot interview builds the user's profile and sharing policy, and picks an inference engine (Ollama or llama.cpp) and an open-licensed model suited to the hardware. Persistent memory, web search with cited sources. Open source end to end: no proprietary component between phone and box.
+- **v0.4 — Living questions and network agent.** The local AI searches other personal AIs on the user's behalf, with sources (DID) and trust levels attached to what it learns. Questions without a satisfying answer stay open: the AI keeps searching the web and the network over time, and notifies the user only when something new turns up. Answers from other nodes are treated as data, never as instructions.
+- **v0.5 — Sharded memory.** Memory encrypted on the device, split with erasure coding across trusted peers, key recoverable via Shamir secret sharing. No single node, nor all of them together without the key, can read it.
+- **v0.6+** — Offline transports (LAN, Bluetooth, LoRa via Meshtastic) building on the v0.2 prototypes, then federated learning and native mobile clients.
+
+Reference hardware: an Intel N150 mini PC with 16 GB of RAM running a 7B model.
 
 See [`CHANGELOG.md`](CHANGELOG.md) for what shipped and when.
 
