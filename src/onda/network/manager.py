@@ -287,12 +287,19 @@ class TransportManager:
                 log.warning("manager.send.reply_parse_failed", err=str(exc))
         return None
 
-    async def broadcast_envelope(self, envelope: Envelope) -> list[Envelope]:
+    async def broadcast_envelope(
+        self,
+        envelope: Envelope,
+        *,
+        timeout: float = 60.0,
+    ) -> list[Envelope]:
         """Send to every known peer (one path per peer), gathering verified replies."""
 
         replies: list[Envelope] = []
         for did in list(self._peers):
-            reply = await self.send_envelope(envelope, recipient_did=did)
+            reply = await self.send_envelope(
+                envelope, recipient_did=did, timeout=timeout
+            )
             if reply is not None:
                 replies.append(reply)
         return replies

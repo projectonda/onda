@@ -90,6 +90,19 @@ class OndaSettings(BaseSettings):
     )
     llm_timeout_s: float = Field(default=120.0, ge=1.0)
 
+    # End-to-end deadline for one peer request (envelope out + reply in).
+    # Why a *second* timeout next to llm_timeout_s: that one governs the
+    # responder's HTTP call to Ollama; this one governs the requester's wait
+    # for the reply envelope over the p2p stream. On CPU-only inference with
+    # 7B models the responder needs 90-180s, so the default outer guard of
+    # 60s in the transport manager was closing the stream before the reply
+    # came back. Keep it >= llm_timeout_s with headroom for network + framing.
+    # Alternative considered: derive from llm_timeout_s automatically.
+    # Trade-off: a single knob is convenient, but the two deadlines guard
+    # different things (HTTP vs. p2p stream) — making them independent makes
+    # tuning explicit and matches the ADD-ONLY discipline.
+    peer_request_timeout_s: float = Field(default=600.0, ge=1.0)
+
     # --- Memory ---------------------------------------------------------------
 
     memory_max_chars: int = Field(
