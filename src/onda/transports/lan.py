@@ -15,6 +15,7 @@ Driving rationale:
 
 from __future__ import annotations
 
+import contextlib
 import socket
 import time
 from collections.abc import AsyncIterator
@@ -60,7 +61,9 @@ class _MDNSListener(ServiceListener):
     swallowed — leading to "mDNS sees nothing" in same-host smoke tests.
     """
 
-    def __init__(self, send: trio.MemorySendChannel, trio_token: trio.lowlevel.TrioToken) -> None:
+    def __init__(
+        self, send: trio.MemorySendChannel[PeerEndpoint], trio_token: trio.lowlevel.TrioToken
+    ) -> None:
         self._send = send
         self._token = trio_token
 
@@ -120,8 +123,8 @@ class LanTransport(Transport):
         self._browser: ServiceBrowser | None = None
         self._discover_send: trio.MemorySendChannel[PeerEndpoint] | None = None
         self._discover_recv: trio.MemoryReceiveChannel[PeerEndpoint] | None = None
-        self._mdns_internal_send: trio.MemorySendChannel | None = None
-        self._mdns_internal_recv: trio.MemoryReceiveChannel | None = None
+        self._mdns_internal_send: trio.MemorySendChannel[PeerEndpoint] | None = None
+        self._mdns_internal_recv: trio.MemoryReceiveChannel[PeerEndpoint] | None = None
 
     async def is_available(self) -> bool:
         if not self._settings.enable_mdns:
@@ -140,7 +143,7 @@ class LanTransport(Transport):
             raise RuntimeError("LanTransport already started")
         self._handler = on_frame
         d_send, d_recv = trio.open_memory_channel[PeerEndpoint](max_buffer_size=64)
-        m_send, m_recv = trio.open_memory_channel(max_buffer_size=64)
+        m_send, m_recv = trio.open_memory_channel[PeerEndpoint](max_buffer_size=64)
         self._discover_send = d_send
         self._discover_recv = d_recv
         self._mdns_internal_send = m_send
@@ -190,6 +193,7 @@ class LanTransport(Transport):
         # callback thread (which runs on its own pthread, not in our
         # nursery) can hand parsed PeerInfos back into trio safely.
         trio_token = trio.lowlevel.current_trio_token()
+        assert self._mdns_internal_send is not None  # set in start() above
         listener = _MDNSListener(self._mdns_internal_send, trio_token)
         self._browser = ServiceBrowser(zc, self._settings.mdns_service, listener)
         log.info("lan.mdns_registered", service=svc_name)
@@ -207,8 +211,8 @@ class LanTransport(Transport):
                 # New peer — dial via shared host, then announce on the
                 # transport's discover() stream.
                 try:
-                    info = info_from_p2p_addr(multiaddr.Multiaddr(ep.address))
-                    await self._lhost.dial(info)
+                    peer_info = info_from_p2p_addr(multiaddr.Multiaddr(ep.address))
+                    await self._lhost.dial(peer_info)
                 except Exception as exc:
                     log.warning(
                         "lan.dial_failed",
@@ -217,10 +221,8 @@ class LanTransport(Transport):
                     )
                     continue
                 self._peers[ep.address] = ep
-                try:
+                with contextlib.suppress(trio.WouldBlock):
                     self._discover_send.send_nowait(ep)
-                except trio.WouldBlock:
-                    pass
                 log.info("lan.peer_found", addr=ep.address, did=ep.did)
         finally:
             try:
@@ -235,10 +237,8 @@ class LanTransport(Transport):
             await self._mdns_internal_send.aclose()
         # zc.close() already happens at the end of serve(); double-close is OK.
         if self._zc is not None:
-            try:
+            with contextlib.suppress(Exception):
                 self._zc.close()
-            except Exception:
-                pass
         self._handler = None
 
     def peers(self) -> list[PeerEndpoint]:

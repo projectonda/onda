@@ -25,16 +25,14 @@ Why a single manager (vs. each transport being independent):
 
 from __future__ import annotations
 
-import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Awaitable, Callable
 
 import trio
 
 from ..log import get_logger
 from ..protocol import Envelope
 from .transport_base import (
-    FrameHandler,
     IncomingFrame,
     PeerEndpoint,
     Transport,
@@ -109,7 +107,7 @@ class TransportManager:
                 continue
             try:
                 await t.start(self._handle_frame)
-            except Exception as exc:
+            except Exception:
                 log.exception("transport.start_failed", name=t.name)
                 # Don't propagate — one broken transport must not kill the
                 # whole node. Continue with the rest.

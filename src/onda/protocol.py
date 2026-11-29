@@ -30,7 +30,7 @@ from __future__ import annotations
 
 import base64
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Annotated, Any, Literal
 
@@ -47,7 +47,9 @@ from .crypto import (
 from .identity import Identity
 
 
-class MessageType(str, Enum):
+# Kept as (str, Enum) on purpose: StrEnum changes str()/format() of members
+# ("TaskRequest" instead of "MessageType.TASK_REQUEST"). Evaluated in issue #7.
+class MessageType(str, Enum):  # noqa: UP042
     TASK_REQUEST = "TaskRequest"
     TASK_RESPONSE = "TaskResponse"
     DISCOVERY = "Discovery"
@@ -139,7 +141,7 @@ class Envelope(BaseModel):
     type: MessageType = Field(..., alias="@type")
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     issued_at: str = Field(
-        default_factory=lambda: datetime.now(timezone.utc).isoformat(timespec="seconds")
+        default_factory=lambda: datetime.now(UTC).isoformat(timespec="seconds")
     )
     sender: str = Field(..., alias="from", description="DID of the sender.")
     recipient: str | None = Field(
@@ -183,16 +185,17 @@ class Envelope(BaseModel):
             body_dict = {"ciphertext": base64.b64encode(ciphertext).decode("ascii")}
             encrypted = True
 
-        env = cls(
-            **{
-                "@context": __jsonld_context__,
-                "@type": msg_type,
-                "from": identity.did,
-                "to": recipient,
-                "body": body_dict,
-                "encrypted": encrypted,
-            }
-        )
+        # Aliased keys ("@context", "@type", "from", "to") can't be keyword
+        # arguments, hence the dict; typed as dict[str, Any] for mypy only.
+        fields: dict[str, Any] = {
+            "@context": __jsonld_context__,
+            "@type": msg_type,
+            "from": identity.did,
+            "to": recipient,
+            "body": body_dict,
+            "encrypted": encrypted,
+        }
+        env = cls(**fields)
         env.signature = base64.b64encode(
             sign_payload(identity, env._signable())
         ).decode("ascii")
@@ -242,11 +245,12 @@ class Envelope(BaseModel):
         plaintext = decrypt_from(identity, self.sender, ct)
         import json
 
-        return json.loads(plaintext.decode("utf-8"))
+        decoded: dict[str, Any] = json.loads(plaintext.decode("utf-8"))
+        return decoded
 
     def parsed_body(
         self, identity: Identity | None = None
-    ) -> TaskRequestBody | TaskResponseBody | DiscoveryBody:
+    ) -> TaskRequestBody | TaskResponseBody | DiscoveryBody | ProximityCarrierBody:
         """Validate the body against the schema for this envelope's type."""
 
         body_dict = self.body

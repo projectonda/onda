@@ -31,11 +31,11 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Iterator
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS carriers (
@@ -56,7 +56,7 @@ CREATE INDEX IF NOT EXISTS idx_carriers_expires_at ON carriers(expires_at);
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def _from_iso(s: str) -> datetime:
@@ -256,7 +256,7 @@ class ProximityMailbox:
 
 
 def expires_at_from_ttl(ttl_seconds: int) -> str:
-    return (datetime.now(timezone.utc) + timedelta(seconds=ttl_seconds)).isoformat(
+    return (datetime.now(UTC) + timedelta(seconds=ttl_seconds)).isoformat(
         timespec="seconds"
     )
 

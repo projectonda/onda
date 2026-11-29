@@ -30,7 +30,6 @@ keeps the header minimal (4 bytes) and is robust to growth.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Iterator
 
 _HEADER_LEN = 4
 _FLAG_LAST = 0x01

@@ -22,10 +22,11 @@ from typing import Any
 from nacl import signing
 from nacl.encoding import RawEncoder
 from nacl.exceptions import BadSignatureError
-from nacl.public import Box, PrivateKey as X25519PrivateKey, PublicKey as X25519PublicKey
+from nacl.public import Box
+from nacl.public import PrivateKey as X25519PrivateKey
+from nacl.public import PublicKey as X25519PublicKey
 
 from .identity import Identity, decode_did_key
-
 
 # ---- Canonical JSON -------------------------------------------------------
 

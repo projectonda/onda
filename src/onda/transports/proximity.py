@@ -38,10 +38,9 @@ Anti-loop / abuse limits:
 from __future__ import annotations
 
 import base64
-import time
 import uuid
 from collections.abc import AsyncIterator
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import trio
@@ -51,7 +50,6 @@ from ..identity import Identity
 from ..log import get_logger
 from ..network.transport_base import (
     FrameHandler,
-    IncomingFrame,
     PeerEndpoint,
     Transport,
     TransportError,
@@ -253,7 +251,7 @@ class ProximityTransport(Transport):
         sealed = encrypt_for(self.identity, recipient_did, inner_payload)
         sealed_b64 = base64.b64encode(sealed).decode("ascii")
         carrier_id = str(uuid.uuid4())
-        created = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        created = datetime.now(UTC).isoformat(timespec="seconds")
         expires = expires_at_from_ttl(self.ttl)
         return CarrierRow(
             carrier_id=carrier_id,
@@ -288,7 +286,7 @@ class ProximityTransport(Transport):
             expires = datetime.fromisoformat(body.expires_at)
         except ValueError:
             return None
-        if expires <= datetime.now(timezone.utc):
+        if expires <= datetime.now(UTC):
             log.info("proximity.dropped_expired", carrier_id=body.carrier_id)
             return None
         if body.hop_count >= body.max_hops:

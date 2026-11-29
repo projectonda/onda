@@ -28,9 +28,10 @@ class; add a sibling and switch via `OndaSettings.transport_backend`.
 
 from __future__ import annotations
 
+import contextlib
 import socket
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Awaitable, Callable
 
 import multiaddr
 import trio
@@ -38,6 +39,7 @@ from libp2p import new_host
 from libp2p.abc import IHost, INetStream
 from libp2p.crypto.ed25519 import Ed25519PrivateKey
 from libp2p.crypto.keys import KeyPair
+from libp2p.custom_types import TProtocol
 from libp2p.peer.id import ID as PeerID
 from libp2p.peer.peerinfo import PeerInfo, info_from_p2p_addr
 from zeroconf import IPVersion, ServiceBrowser, ServiceInfo, ServiceListener, Zeroconf
@@ -206,7 +208,7 @@ class LibP2PTransport:
         self._host = new_host(key_pair=kp)
 
         async with self.host.run(listen_addrs=[listen]):
-            self.host.set_stream_handler(__protocol_id__, self._handle_stream)
+            self.host.set_stream_handler(TProtocol(__protocol_id__), self._handle_stream)
 
             log.info(
                 "libp2p.listening",
@@ -330,7 +332,7 @@ class LibP2PTransport:
             disc = reply.parsed_body()
             assert hasattr(disc, "name")
             handle.did = reply.sender
-            handle.name = disc.name  # type: ignore[union-attr]
+            handle.name = disc.name
             self._did_to_peer[reply.sender] = handle.peer_id.to_base58()
             log.info(
                 "peer.discovered",
@@ -378,7 +380,7 @@ class LibP2PTransport:
         self, peer_id: PeerID, envelope: Envelope
     ) -> Envelope | None:
         try:
-            stream = await self.host.new_stream(peer_id, [__protocol_id__])
+            stream = await self.host.new_stream(peer_id, [TProtocol(__protocol_id__)])
         except Exception as exc:
             log.warning("stream.open_failed", peer=peer_id.to_base58(), err=str(exc))
             return None
@@ -393,10 +395,8 @@ class LibP2PTransport:
             log.warning("stream.exchange_failed", peer=peer_id.to_base58(), err=str(exc))
             return None
         finally:
-            try:
+            with contextlib.suppress(Exception):
                 await stream.close()
-            except Exception:
-                pass
 
     # ---- Inbound stream handling ------------------------------------
 
@@ -428,7 +428,5 @@ class LibP2PTransport:
         except Exception as exc:
             log.warning("inbound.exchange_failed", err=str(exc))
         finally:
-            try:
+            with contextlib.suppress(Exception):
                 await stream.close()
-            except Exception:
-                pass

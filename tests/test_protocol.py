@@ -12,6 +12,7 @@ import base64
 import json
 
 import pytest
+from nacl.exceptions import CryptoError
 
 from onda.crypto import canonical_json, sign_payload, verify_payload
 from onda.identity import Identity
@@ -22,7 +23,6 @@ from onda.protocol import (
     TaskRequestBody,
     TaskResponseBody,
 )
-
 
 # ---- Canonical JSON & low-level signing ---------------------------------
 
@@ -164,5 +164,5 @@ def test_encrypted_envelope_unreadable_by_third_party() -> None:
         encrypt_for_did=bob.did,
     )
 
-    with pytest.raises(Exception):
+    with pytest.raises(CryptoError):
         env.parsed_body(eve)

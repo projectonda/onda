@@ -18,12 +18,14 @@ to the user, and (c) the spec already namespaces everything under
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import socket
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Awaitable, Callable
+from typing import Any
 
 import trio
 
@@ -58,10 +60,8 @@ class IPCServer:
     async def serve(self) -> None:
         # Always remove a stale socket file from a previous crashed daemon —
         # leaving it there would make `socket.bind` fail with "address in use".
-        try:
+        with contextlib.suppress(FileNotFoundError):
             self.socket_path.unlink()
-        except FileNotFoundError:
-            pass
         self.socket_path.parent.mkdir(parents=True, exist_ok=True)
 
         sock = trio.socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -83,10 +83,8 @@ class IPCServer:
                     nursery.start_soon(self._handle_client_safe, client)
         finally:
             sock.close()
-            try:
+            with contextlib.suppress(FileNotFoundError):
                 self.socket_path.unlink()
-            except FileNotFoundError:
-                pass
 
     async def _handle_client_safe(self, client: trio.socket.SocketType) -> None:
         """Wrapper that swallows expected client-side disconnect errors.

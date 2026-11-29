@@ -9,9 +9,8 @@ Cover the cases that v0.2 integration tests rely on:
 from __future__ import annotations
 
 import pytest
-import trio
 
-from onda.network.transport_base import IncomingFrame, PeerEndpoint
+from onda.network.transport_base import IncomingFrame, PeerEndpoint, TransportError
 from onda.transports.mock import MockBus, MockTransport
 
 
@@ -34,7 +33,7 @@ async def test_unconnected_peers_cannot_send() -> None:
     await _drain(a)
     await _drain(b)
 
-    with pytest.raises(Exception):
+    with pytest.raises(TransportError):
         await a.send(
             PeerEndpoint(transport="mock", address=b.id, did=b.advertised_did),
             b"hello",

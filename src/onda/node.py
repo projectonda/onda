@@ -17,8 +17,8 @@ from __future__ import annotations
 
 import time
 from collections import deque
-from dataclasses import dataclass, field
-from typing import Any
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, cast
 
 import trio
 
@@ -40,7 +40,13 @@ from .transport import LibP2PTransport, PeerHandle
 
 # v0.2 imports are deliberately deferred so a v0.1 user with ADD-ONLY
 # defaults doesn't have to install BLE/WiFi-Direct extras to run a node.
-# `_build_transport_v2()` does the import lazily.
+# `_build_transport_v2()` does the import lazily. The TYPE_CHECKING block
+# below is for annotations only and is never executed at runtime.
+if TYPE_CHECKING:
+    from .network import TransportManager
+    from .network.transport_base import PeerEndpoint, Transport, TransportName
+    from .transports._libp2p_shared import Libp2pHost
+    from .transports.proximity import ProximityTransport
 
 log = get_logger(__name__)
 
@@ -77,10 +83,10 @@ class Node:
             settings=settings,
             on_envelope=self._on_envelope,
         )
-        self.manager = None  # set in _build_transport_v2 if needed
-        self._libp2p_host = None  # shared host for v2 internet+lan
-        self._v2_transports: list = []  # concrete transports owned by manager
-        self._proximity = None  # ProximityTransport, if enabled
+        self.manager: TransportManager | None = None  # set in _build_transport_v2 if needed
+        self._libp2p_host: Libp2pHost | None = None  # shared host for v2 internet+lan
+        self._v2_transports: list[Transport] = []  # concrete transports owned by manager
+        self._proximity: ProximityTransport | None = None  # ProximityTransport, if enabled
 
         self.ipc = IPCServer(settings.ipc_socket_path)
         self._register_ipc_methods()
@@ -159,7 +165,7 @@ class Node:
         )
         self._libp2p_host = host
 
-        transports: list = []
+        transports: list[Transport] = []
         if self.settings.enable_internet:
             from .transports.internet import InternetTransport
 
@@ -196,9 +202,9 @@ class Node:
         self._v2_transports = transports
 
         # Priority overrides from settings.transport_priority.
-        priority_override: dict = {}
+        priority_override: dict[TransportName, int] = {}
         for idx, name in enumerate(self.settings.transport_priority):
-            priority_override[name] = idx * 10  # 0, 10, 20, …
+            priority_override[cast("TransportName", name)] = idx * 10  # 0, 10, 20, …
 
         self.manager = TransportManager(
             transports,
@@ -235,7 +241,7 @@ class Node:
                 log.debug("inbound.proximity_carrier_in_v1_mode", id=env.id)
                 return None
 
-    async def _on_envelope_v2(self, env: Envelope, peer) -> Envelope | None:
+    async def _on_envelope_v2(self, env: Envelope, peer: PeerEndpoint) -> Envelope | None:
         """v0.2 inbound dispatch.
 
         Same as _on_envelope but uses PeerEndpoint instead of PeerHandle and
@@ -246,12 +252,14 @@ class Node:
         # Adapt PeerEndpoint to a duck-typed PeerHandle-like object so we
         # can re-use _handle_task_request without rewriting it.
         class _EndpointAsHandle:
-            def __init__(self, ep) -> None:
+            def __init__(self, ep: PeerEndpoint) -> None:
                 self.peer_id = type("_ID", (), {"to_base58": lambda _self=None: ep.address})()
                 self.did = ep.did
                 self.name = ep.name
 
-        proxied = _EndpointAsHandle(peer)
+        # Duck-typed stand-in for PeerHandle (only .peer_id/.did/.name are read);
+        # cast() is a no-op at runtime.
+        proxied = cast(PeerHandle, _EndpointAsHandle(peer))
 
         match env.type:
             case MessageType.DISCOVERY:

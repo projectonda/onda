@@ -13,7 +13,6 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 
 import pytest
-import trio
 
 from onda.identity import Identity
 from onda.network.manager import TransportManager
@@ -33,7 +32,6 @@ from onda.protocol import (
     TaskRequestBody,
     TaskResponseBody,
 )
-
 
 # ---- Tiny fake transports for unit tests --------------------------------
 
@@ -180,7 +178,6 @@ async def test_manager_falls_back_when_preferred_transport_fails() -> None:
 @pytest.mark.trio
 async def test_manager_drops_inbound_with_bad_signature() -> None:
     alice = Identity.generate("alice")
-    bob = Identity.generate("bob")
 
     delivered: list[Envelope] = []
 
