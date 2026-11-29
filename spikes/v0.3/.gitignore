@@ -1,0 +1,12 @@
+.venv*/
+__pycache__/
+*.log
+node_modules/
+05_browser_libp2p/bundle.js
+# spike runtime data: keys and identities must never be committed
+*.key
+*identity*.json
+*.seed
+.env
+*.env
+data/

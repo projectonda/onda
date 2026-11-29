@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Onda spike: option B</title>
+<style>
+  body { font: 16px/1.4 system-ui, sans-serif; margin: 16px; background: #fff; color: #111; }
+  button { font-size: 16px; padding: 10px 14px; margin: 4px 0; width: 100%; }
+  pre { white-space: pre-wrap; word-break: break-all; background: #f3f3f3; padding: 8px; }
+</style>
+</head>
+<body>
+<h3>Onda spike: phone → relay → home node</h3>
+<p>Pairing data comes from the URL #fragment (never sent to the relay).</p>
+<button id="run">Run 20 round trips</button>
+<button id="tamper">Tamper test (relay flips a byte)</button>
+<pre id="out">ready</pre>
+<script>/*NACL*/</script>
+<script>
+// Spike 02 phone client: tweetnacl only, works on plain-HTTP (insecure context).
+const out = document.getElementById('out')
+const log = (o) => { out.textContent = JSON.stringify(o, null, 2) }
+const frag = new URLSearchParams(location.hash.slice(1))
+const did = frag.get('did'), xHex = frag.get('x')
+const peer = location.pathname.split('/').pop()
+const hex = (u8) => Array.from(u8, b => b.toString(16).padStart(2, '0')).join('')
+const unhex = (s) => new Uint8Array(s.match(/../g).map(h => parseInt(h, 16)))
+
+// did:key:z6Mk... -> base58btc -> 0xed01 multicodec prefix + 32-byte Ed25519 key
+function b58decode (s) {
+  const A = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+  let n = 0n
+  for (const c of s) { const i = A.indexOf(c); if (i < 0) throw new Error('bad b58'); n = n * 58n + BigInt(i) }
+  const bytes = []
+  while (n > 0n) { bytes.unshift(Number(n % 256n)); n /= 256n }
+  for (const c of s) { if (c === '1') bytes.unshift(0); else break }
+  return new Uint8Array(bytes)
+}
+const raw = b58decode(did.replace('did:key:z', ''))
+if (raw[0] !== 0xed || raw[1] !== 0x01) throw new Error('not an Ed25519 did:key')
+const nodeEd = raw.slice(2)
+const nodeX = unhex(xHex)
+const kp = nacl.box.keyPair()
+
+async function roundTrip (text, tamper) {
+  const nonce = nacl.randomBytes(24)
+  const ct = nacl.box(new TextEncoder().encode(text), nonce, nodeX, kp.secretKey)
+  const full = new Uint8Array(24 + ct.length); full.set(nonce); full.set(ct, 24)  // PyNaCl EncryptedMessage layout
+  const req = new TextEncoder().encode(JSON.stringify({ phone_pub: hex(kp.publicKey), ct: hex(full) }))
+  const t0 = performance.now()
+  const r = await fetch(`/n/${peer}${tamper ? '?tamper=1' : ''}`, { method: 'POST', body: req })
+  const j = await r.json()
+  if (!r.ok || j.error) throw new Error(`HTTP ${r.status}: ${j.error || 'error'}`)
+  const ms = performance.now() - t0
+  const blob = unhex(j.blob)
+  const signed = new Uint8Array(blob.length + 64); signed.set(blob); signed.set(nacl.hash(req), blob.length)  // SHA-512
+  const sigOk = nacl.sign.detached.verify(signed, unhex(j.sig), nodeEd)
+  const pt = sigOk ? nacl.box.open(blob.slice(24), blob.slice(0, 24), nodeX, kp.secretKey) : null
+  return { ms, sigOk, text: pt ? new TextDecoder().decode(pt) : null }
+}
+
+// Spike 02 finding: a failed request used to reject silently ("nothing happens").
+window.addEventListener('unhandledrejection', (e) => log({ error: String(e.reason) }))
+window.addEventListener('error', (e) => log({ error: String(e.message) }))
+document.getElementById('run').onclick = async () => {
+  log('running…')
+  const lat = []; let last
+  for (let i = 0; i < 20; i++) { last = await roundTrip(`ciao ${i}`, false); if (!last.sigOk) return log({ error: 'valid reply rejected', last }); lat.push(last.ms) }
+  lat.sort((a, b) => a - b)
+  log({ secureContext: window.isSecureContext, n: 20, median_ms: Math.round(lat[10]), p95_ms: Math.round(lat[18]), min_ms: Math.round(lat[0]), last_reply: last.text, ua: navigator.userAgent })
+}
+document.getElementById('tamper').onclick = async () => {
+  const r = await roundTrip('tamper', true)
+  log({ tampered_reply_accepted: r.sigOk, decrypted: r.text })
+}
+</script>
+</body>
+</html>
