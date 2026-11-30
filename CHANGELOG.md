@@ -4,6 +4,28 @@ All notable changes to Onda. The project follows the principle that
 **each feature is added behind a flag, never deleted** — a CHANGELOG
 entry that talks about removing existing behavior should be very rare.
 
+## [Unreleased]
+
+### Changed
+
+* **Lint/typecheck baseline** (#8): fixed the pre-existing ruff and mypy
+  (strict) errors so `make lint` and `make typecheck` are clean. No behavior
+  change; `MessageType` stays `(str, Enum)` (StrEnum evaluated in #7).
+* **`peer_request_timeout_s` default raised from 60 s to 600 s** (new setting,
+  `ONDA_PEER_REQUEST_TIMEOUT_S`; landed with the M0 squash, commit `a3d31c1`):
+  CPU inference of 7B models takes ~2 min per answer; 60 s made the requester
+  give up before the responder finished. To be revisited in v0.4 with
+  asynchronous replies.
+
+### Added
+
+* **Golden wire tests** (`tests/test_golden_envelopes.py`,
+  `tests/golden/`): three envelopes (TaskRequest, TaskResponse, encrypted
+  TaskRequest) signed with deterministic `TEST_ONLY_SEED` keys, generated from
+  main at `dfecc78` (v0.2 wire format). Every PR must keep serialized bytes,
+  signatures and the encrypted vector identical, protecting network
+  compatibility with v0.2 nodes.
+
 ## [0.2.0] — 2026-05-09
 
 ### Added — multi-transport stack

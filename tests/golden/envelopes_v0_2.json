@@ -1,0 +1,70 @@
+{
+  "_comment": "Golden v0.2 wire vectors. Do not edit by hand; see generate_envelopes_v0_2.py.",
+  "generated_from": "dfecc78",
+  "TEST_ONLY_SEED": "onda-golden-v0.2",
+  "identities": {
+    "alice": {
+      "test_only_seed_hex": "f0457b4b3c68eb0ea809dcaa445e73c80d23e26a948ac107cc6ec0f597830a94",
+      "did": "did:key:z6MkuNzrJciCVKv6BAnhHZTLsbWVhd8feDmvstcf1TBjYTQx"
+    },
+    "bob": {
+      "test_only_seed_hex": "b2be55080f05204542b42be7adb205b2b78b79b1ecfde882d72663500c6de80f",
+      "did": "did:key:z6MksGjZbHwTegh25Xbbn5wJ7o4puuTQXSHEGs7hwFfCBEji"
+    }
+  },
+  "cases": [
+    {
+      "name": "task_request",
+      "signer": "alice",
+      "encrypt_for": null,
+      "nonce_hex": null,
+      "plaintext_body": {
+        "prompt": "Qual è la capitale d'Italia? 🇮🇹",
+        "max_tokens": 256,
+        "hints": {
+          "lang": "it",
+          "b": [
+            1,
+            2
+          ],
+          "a": {
+            "z": true,
+            "y": null
+          }
+        }
+      },
+      "signable_canonical": "{\"@context\":\"https://projectonda.com/ns/onda/v1\",\"@type\":\"TaskRequest\",\"body\":{\"hints\":{\"a\":{\"y\":null,\"z\":true},\"b\":[1,2],\"lang\":\"it\"},\"max_tokens\":256,\"prompt\":\"Qual è la capitale d'Italia? 🇮🇹\"},\"encrypted\":false,\"from\":\"did:key:z6MkuNzrJciCVKv6BAnhHZTLsbWVhd8feDmvstcf1TBjYTQx\",\"id\":\"00000000-0000-4000-8000-000000000001\",\"issued_at\":\"2026-05-09T12:00:00+00:00\",\"to\":\"did:key:z6MksGjZbHwTegh25Xbbn5wJ7o4puuTQXSHEGs7hwFfCBEji\"}",
+      "signature": "+cSVTVqXpeIZz+fHklvlFZYTl5Rr+C7R77bY6FNSDfuX7tlmc5eWFdqA8VpOE+5Z1mP7XWKCKz+QDMB7uFJzDA==",
+      "wire": "{\"@context\":\"https://projectonda.com/ns/onda/v1\",\"@type\":\"TaskRequest\",\"id\":\"00000000-0000-4000-8000-000000000001\",\"issued_at\":\"2026-05-09T12:00:00+00:00\",\"from\":\"did:key:z6MkuNzrJciCVKv6BAnhHZTLsbWVhd8feDmvstcf1TBjYTQx\",\"to\":\"did:key:z6MksGjZbHwTegh25Xbbn5wJ7o4puuTQXSHEGs7hwFfCBEji\",\"body\":{\"prompt\":\"Qual è la capitale d'Italia? 🇮🇹\",\"max_tokens\":256,\"hints\":{\"lang\":\"it\",\"b\":[1,2],\"a\":{\"z\":true,\"y\":null}}},\"encrypted\":false,\"signature\":\"+cSVTVqXpeIZz+fHklvlFZYTl5Rr+C7R77bY6FNSDfuX7tlmc5eWFdqA8VpOE+5Z1mP7XWKCKz+QDMB7uFJzDA==\"}"
+    },
+    {
+      "name": "task_response",
+      "signer": "bob",
+      "encrypt_for": null,
+      "nonce_hex": null,
+      "plaintext_body": {
+        "in_reply_to": "00000000-0000-4000-8000-000000000001",
+        "answer": "Roma.",
+        "responder_name": "bob",
+        "error": null
+      },
+      "signable_canonical": "{\"@context\":\"https://projectonda.com/ns/onda/v1\",\"@type\":\"TaskResponse\",\"body\":{\"answer\":\"Roma.\",\"error\":null,\"in_reply_to\":\"00000000-0000-4000-8000-000000000001\",\"responder_name\":\"bob\"},\"encrypted\":false,\"from\":\"did:key:z6MksGjZbHwTegh25Xbbn5wJ7o4puuTQXSHEGs7hwFfCBEji\",\"id\":\"00000000-0000-4000-8000-000000000002\",\"issued_at\":\"2026-05-09T12:00:00+00:00\",\"to\":\"did:key:z6MkuNzrJciCVKv6BAnhHZTLsbWVhd8feDmvstcf1TBjYTQx\"}",
+      "signature": "Kdrg42CDchrj/vB1X5TxXzzBJIXM98ZKw5I+r0KMuk0mIh0QuPnAneM72+MidVNhkUmuobIO43cXjTFFe0KdDg==",
+      "wire": "{\"@context\":\"https://projectonda.com/ns/onda/v1\",\"@type\":\"TaskResponse\",\"id\":\"00000000-0000-4000-8000-000000000002\",\"issued_at\":\"2026-05-09T12:00:00+00:00\",\"from\":\"did:key:z6MksGjZbHwTegh25Xbbn5wJ7o4puuTQXSHEGs7hwFfCBEji\",\"to\":\"did:key:z6MkuNzrJciCVKv6BAnhHZTLsbWVhd8feDmvstcf1TBjYTQx\",\"body\":{\"in_reply_to\":\"00000000-0000-4000-8000-000000000001\",\"answer\":\"Roma.\",\"responder_name\":\"bob\",\"error\":null},\"encrypted\":false,\"signature\":\"Kdrg42CDchrj/vB1X5TxXzzBJIXM98ZKw5I+r0KMuk0mIh0QuPnAneM72+MidVNhkUmuobIO43cXjTFFe0KdDg==\"}"
+    },
+    {
+      "name": "task_request_encrypted",
+      "signer": "alice",
+      "encrypt_for": "bob",
+      "nonce_hex": "000102030405060708090a0b0c0d0e0f1011121314151617",
+      "plaintext_body": {
+        "prompt": "Messaggio cifrato per bob — àèìòù",
+        "max_tokens": 512,
+        "hints": {}
+      },
+      "signable_canonical": "{\"@context\":\"https://projectonda.com/ns/onda/v1\",\"@type\":\"TaskRequest\",\"body\":{\"ciphertext\":\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXyrUmOJ2Ku5ztRU7NP+MKxSEV+4SSe95MuyYoXLMZ6TLGruWdHAXaTzD7ryRq+NGOZ01KyesOe691B0Q3SeDe9X+NKM0jjhJzqQpEmw4san6TsIjNER9VBnr+wpooF2pINw==\"},\"encrypted\":true,\"from\":\"did:key:z6MkuNzrJciCVKv6BAnhHZTLsbWVhd8feDmvstcf1TBjYTQx\",\"id\":\"00000000-0000-4000-8000-000000000003\",\"issued_at\":\"2026-05-09T12:00:00+00:00\",\"to\":\"did:key:z6MksGjZbHwTegh25Xbbn5wJ7o4puuTQXSHEGs7hwFfCBEji\"}",
+      "signature": "qq9jnkl+z/g10skVIQQ0sgLq6IeDMH+CD5s+H/BKWk3rtqSM/8Ey3YTjH/F9Pxctx/B95D2TONozq26DC3TOBg==",
+      "wire": "{\"@context\":\"https://projectonda.com/ns/onda/v1\",\"@type\":\"TaskRequest\",\"id\":\"00000000-0000-4000-8000-000000000003\",\"issued_at\":\"2026-05-09T12:00:00+00:00\",\"from\":\"did:key:z6MkuNzrJciCVKv6BAnhHZTLsbWVhd8feDmvstcf1TBjYTQx\",\"to\":\"did:key:z6MksGjZbHwTegh25Xbbn5wJ7o4puuTQXSHEGs7hwFfCBEji\",\"body\":{\"ciphertext\":\"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXyrUmOJ2Ku5ztRU7NP+MKxSEV+4SSe95MuyYoXLMZ6TLGruWdHAXaTzD7ryRq+NGOZ01KyesOe691B0Q3SeDe9X+NKM0jjhJzqQpEmw4san6TsIjNER9VBnr+wpooF2pINw==\"},\"encrypted\":true,\"signature\":\"qq9jnkl+z/g10skVIQQ0sgLq6IeDMH+CD5s+H/BKWk3rtqSM/8Ey3YTjH/F9Pxctx/B95D2TONozq26DC3TOBg==\"}"
+    }
+  ]
+}
