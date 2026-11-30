@@ -14,15 +14,13 @@ import platform
 from unittest.mock import MagicMock, patch
 
 import pytest
-import trio
 
 from onda.config import OndaSettings
 from onda.identity import Identity
 from onda.transports._libp2p_shared import Libp2pHost
 from onda.transports.wifi_direct import (
-    ONDA_SSID_PREFIX,
-    WifiDirectTransport,
     _SSID_REGEX,
+    WifiDirectTransport,
 )
 
 
@@ -58,14 +56,16 @@ async def test_unavailable_on_darwin(tmp_path) -> None:
 @pytest.mark.trio
 async def test_unavailable_when_pywifi_missing(tmp_path) -> None:
     # Simulate ImportError on pywifi.
-    with patch.object(platform, "system", return_value="Linux"):
-        with patch.dict("sys.modules", {"pywifi": None}):
-            host = Libp2pHost(identity=_ident(), host_addr="127.0.0.1", port=0)
-            t = WifiDirectTransport(host=host, settings=_settings(tmp_path))
-            # When pywifi import fails or returns no interfaces, we report
-            # unavailable.
-            with patch("onda.transports.wifi_direct._import_pywifi", side_effect=Exception("nope")):
-                assert await t.is_available() is False
+    with (
+        patch.object(platform, "system", return_value="Linux"),
+        patch.dict("sys.modules", {"pywifi": None}),
+    ):
+        host = Libp2pHost(identity=_ident(), host_addr="127.0.0.1", port=0)
+        t = WifiDirectTransport(host=host, settings=_settings(tmp_path))
+        # When pywifi import fails or returns no interfaces, we report
+        # unavailable.
+        with patch("onda.transports.wifi_direct._import_pywifi", side_effect=Exception("nope")):
+            assert await t.is_available() is False
 
 
 @pytest.mark.trio

@@ -16,12 +16,11 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Iterator
-
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS fragments (
@@ -78,7 +77,7 @@ class MemoryStore:
     # ---- CRUD ------------------------------------------------------------
 
     def remember(self, content: str, tags: str = "") -> Fragment:
-        ts = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        ts = datetime.now(UTC).isoformat(timespec="seconds")
         with self._cursor() as cur:
             cur.execute(
                 "INSERT INTO fragments(content, tags, created_at) VALUES (?, ?, ?)",

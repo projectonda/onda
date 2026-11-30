@@ -76,4 +76,7 @@ def get_logger(name: str | None = None) -> structlog.stdlib.BoundLogger:
 
     if not _configured:
         configure()
-    return structlog.get_logger(name) if name else structlog.get_logger()
+    logger: structlog.stdlib.BoundLogger = (
+        structlog.get_logger(name) if name else structlog.get_logger()
+    )
+    return logger

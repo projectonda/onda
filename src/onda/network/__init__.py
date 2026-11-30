@@ -11,6 +11,7 @@ machinery activates with `transport_mode = 'v2'`.
 
 from __future__ import annotations
 
+from .manager import TransportManager
 from .transport_base import (
     IncomingFrame,
     PeerEndpoint,
@@ -19,7 +20,6 @@ from .transport_base import (
     TransportName,
     TransportPriority,
 )
-from .manager import TransportManager
 
 __all__ = [
     "IncomingFrame",

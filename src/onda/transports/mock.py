@@ -15,6 +15,7 @@ range / a router going down.
 
 from __future__ import annotations
 
+import contextlib
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -165,10 +166,8 @@ class MockTransport(Transport):
                 did=peer.advertised_did,
                 name=peer.advertised_name,
             )
-            try:
+            with contextlib.suppress(trio.WouldBlock):
                 send.send_nowait(ep)
-            except trio.WouldBlock:
-                pass
         self._started = True
 
     async def stop(self) -> None:

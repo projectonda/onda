@@ -14,9 +14,7 @@ on the same laptop, as the spec demo requires.
 from __future__ import annotations
 
 import json
-import sys
-from pathlib import Path
-from typing import Annotated, Optional
+from typing import Annotated
 
 import trio
 import typer
@@ -41,19 +39,19 @@ app = typer.Typer(
 def _settings_from_args(
     *,
     name: str,
-    port: Optional[int] = None,
-    host: Optional[str] = None,
-    bootstrap: Optional[list[str]] = None,
-    enable_mdns: Optional[bool] = None,
-    enable_encryption: Optional[bool] = None,
-    llm_backend: Optional[str] = None,
-    ollama_model: Optional[str] = None,
-    transport_mode: Optional[str] = None,
-    enable_internet: Optional[bool] = None,
-    enable_lan: Optional[bool] = None,
-    enable_bluetooth: Optional[bool] = None,
-    enable_wifi_direct: Optional[bool] = None,
-    enable_proximity: Optional[bool] = None,
+    port: int | None = None,
+    host: str | None = None,
+    bootstrap: list[str] | None = None,
+    enable_mdns: bool | None = None,
+    enable_encryption: bool | None = None,
+    llm_backend: str | None = None,
+    ollama_model: str | None = None,
+    transport_mode: str | None = None,
+    enable_internet: bool | None = None,
+    enable_lan: bool | None = None,
+    enable_bluetooth: bool | None = None,
+    enable_wifi_direct: bool | None = None,
+    enable_proximity: bool | None = None,
 ) -> OndaSettings:
     """Construct settings, with CLI flags overriding env vars + defaults."""
 
@@ -105,7 +103,7 @@ def start(
     port: Annotated[int, typer.Option("--port", help="TCP port for libp2p.")] = 9001,
     host: Annotated[str, typer.Option("--host", help="Bind address.")] = "0.0.0.0",
     bootstrap: Annotated[
-        Optional[list[str]],
+        list[str] | None,
         typer.Option(
             "--bootstrap",
             help="Multiaddr to dial on startup. Repeat for multiple bootstraps.",
@@ -116,10 +114,10 @@ def start(
         bool, typer.Option("--encrypt", help="Wrap payloads in NaCl box (X25519).")
     ] = False,
     llm_backend: Annotated[
-        Optional[str], typer.Option("--llm-backend", help="ollama | echo")
+        str | None, typer.Option("--llm-backend", help="ollama | echo")
     ] = None,
     ollama_model: Annotated[
-        Optional[str], typer.Option("--ollama-model", help="Ollama model tag.")
+        str | None, typer.Option("--ollama-model", help="Ollama model tag.")
     ] = None,
     log_level: Annotated[str, typer.Option("--log-level")] = "INFO",
     transport_mode: Annotated[
@@ -188,7 +186,7 @@ def ask(
     prompt: Annotated[str, typer.Argument(help="Natural-language task.")],
     name: Annotated[str, typer.Option("--name", help="Which daemon to use.")] = "default",
     to: Annotated[
-        Optional[str],
+        str | None,
         typer.Option("--to", help="Target a specific recipient by DID."),
     ] = None,
     max_tokens: Annotated[int, typer.Option("--max-tokens")] = 512,
@@ -208,7 +206,7 @@ def ask(
         )
     except IPCError as exc:
         typer.echo(f"error: {exc.code}: {exc.message}", err=True)
-        raise typer.Exit(code=2)
+        raise typer.Exit(code=2) from exc
 
     answers = result.get("answers", [])
     if not answers:
@@ -235,7 +233,7 @@ def remember(
         result = _client(name).call("remember", {"content": content, "tags": tags})
     except IPCError as exc:
         typer.echo(f"error: {exc.code}: {exc.message}", err=True)
-        raise typer.Exit(code=2)
+        raise typer.Exit(code=2) from exc
     typer.echo(f"remembered #{result.get('id')} at {result.get('created_at')}")
 
 
@@ -247,7 +245,7 @@ def peers(
         result = _client(name).call("peers")
     except IPCError as exc:
         typer.echo(f"error: {exc.code}: {exc.message}", err=True)
-        raise typer.Exit(code=2)
+        raise typer.Exit(code=2) from exc
     _print_json(result)
 
 
@@ -259,7 +257,7 @@ def recv(
         result = _client(name).call("recv")
     except IPCError as exc:
         typer.echo(f"error: {exc.code}: {exc.message}", err=True)
-        raise typer.Exit(code=2)
+        raise typer.Exit(code=2) from exc
     _print_json(result)
 
 
@@ -271,7 +269,7 @@ def info(
         result = _client(name).call("info")
     except IPCError as exc:
         typer.echo(f"error: {exc.code}: {exc.message}", err=True)
-        raise typer.Exit(code=2)
+        raise typer.Exit(code=2) from exc
     _print_json(result)
 
 

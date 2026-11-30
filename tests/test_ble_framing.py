@@ -93,7 +93,7 @@ def test_reassembler_separates_two_concurrent_messages() -> None:
     b = Fragmenter(max_payload=4, start_msg_id=20).fragment(b"BBBBBBBB")
     # Interleave fragments from two senders on different msg_ids.
     queue = []
-    for x, y in zip(a, b):
+    for x, y in zip(a, b, strict=False):
         queue.extend([x, y])
     queue.extend(a[len(b):])
 

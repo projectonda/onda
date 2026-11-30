@@ -28,10 +28,12 @@ file stays small and platform-portable.
 
 from __future__ import annotations
 
+import contextlib
 import platform
 import re
 import time
 from collections.abc import AsyncIterator
+from typing import TYPE_CHECKING
 
 import trio
 
@@ -48,6 +50,9 @@ from ..network.transport_base import (
     TransportUnavailable,
 )
 from ._libp2p_shared import Libp2pHost
+
+if TYPE_CHECKING:  # annotations only, never executed at runtime
+    from libp2p.peer.id import ID as PeerID
 
 log = get_logger(__name__)
 
@@ -145,10 +150,8 @@ class WifiDirectTransport(Transport):
                 )
                 self._peers[ssid] = ep
                 if self._discover_send is not None:
-                    try:
+                    with contextlib.suppress(trio.WouldBlock):
                         self._discover_send.send_nowait(ep)
-                    except trio.WouldBlock:
-                        pass
                 log.info("wifi_direct.peer_ssid_seen", ssid=ssid)
             await trio.sleep(self.scan_interval_s)
 
@@ -208,7 +211,7 @@ class WifiDirectTransport(Transport):
 
     # ---- Inbound bridging --------------------------------------------
 
-    async def _on_libp2p_inbound(self, peer_id, payload: bytes) -> bytes | None:
+    async def _on_libp2p_inbound(self, peer_id: PeerID, payload: bytes) -> bytes | None:
         if self._handler is None:
             return None
         ep = PeerEndpoint(

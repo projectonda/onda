@@ -27,12 +27,10 @@ from __future__ import annotations
 
 import time
 from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import (
     Any,
-    AsyncIterator,
-    Awaitable,
-    Callable,
     Literal,
     Protocol,
 )
@@ -215,8 +213,12 @@ class Transport(ABC):
         """Snapshot of currently-known peer endpoints reachable via this transport."""
 
     @abstractmethod
-    async def discover(self) -> AsyncIterator[PeerEndpoint]:
+    def discover(self) -> AsyncIterator[PeerEndpoint]:
         """Async stream of newly-discovered or re-seen peer endpoints.
+
+        Declared without `async`: implementations are async generators
+        (`async def` + `yield`), whose call returns an AsyncIterator directly.
+        An `async def` here without `yield` would type as a coroutine.
 
         Hot — may emit forever. The manager consumes this and merges into a
         unified registry. Yield each endpoint at most once per discovery

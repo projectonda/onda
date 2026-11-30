@@ -16,7 +16,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-import trio
 
 from onda.identity import Identity
 from onda.network.transport_base import IncomingFrame, PeerEndpoint
@@ -25,12 +24,9 @@ from onda.protocol import (
     MessageType,
     ProximityCarrierBody,
     TaskRequestBody,
-    TaskResponseBody,
 )
 from onda.transports.mock import MockBus, MockTransport
 from onda.transports.proximity import ProximityTransport
-from onda.transports._mailbox import CarrierRow
-
 
 # ---- Helpers -----------------------------------------------------------
 

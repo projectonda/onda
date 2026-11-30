@@ -16,8 +16,10 @@ Why bootstrap-only at this layer:
 
 from __future__ import annotations
 
+import contextlib
 import time
 from collections.abc import AsyncIterator
+from typing import TYPE_CHECKING
 
 import trio
 
@@ -33,6 +35,9 @@ from ..network.transport_base import (
     TransportPriority,
 )
 from ._libp2p_shared import Libp2pHost, parse_p2p_multiaddr
+
+if TYPE_CHECKING:  # annotations only, never executed at runtime
+    from libp2p.peer.id import ID as PeerID
 
 log = get_logger(__name__)
 
@@ -98,10 +103,8 @@ class InternetTransport(Transport):
             )
             self._peers[ma_str] = ep
             assert self._discover_send is not None
-            try:
+            with contextlib.suppress(trio.WouldBlock):
                 self._discover_send.send_nowait(ep)
-            except trio.WouldBlock:
-                pass
             log.info("internet.bootstrap_connected", addr=ma_str)
 
     async def stop(self) -> None:
@@ -132,7 +135,7 @@ class InternetTransport(Transport):
 
     # ---- Inbound bridging --------------------------------------------
 
-    async def _on_libp2p_inbound(self, peer_id, payload: bytes) -> bytes | None:
+    async def _on_libp2p_inbound(self, peer_id: PeerID, payload: bytes) -> bytes | None:
         # Both Internet and LAN share the same libp2p host, so they share
         # the inbound handler. We always tag the frame as "internet" here
         # because by the time it lands, libp2p has lost the discovery

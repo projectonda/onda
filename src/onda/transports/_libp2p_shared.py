@@ -20,8 +20,8 @@ The split of concerns:
 
 from __future__ import annotations
 
-import time
-from typing import Any, Awaitable, Callable
+import contextlib
+from collections.abc import Awaitable, Callable
 
 import multiaddr
 import trio
@@ -29,6 +29,7 @@ from libp2p import new_host
 from libp2p.abc import IHost, INetStream
 from libp2p.crypto.ed25519 import Ed25519PrivateKey
 from libp2p.crypto.keys import KeyPair
+from libp2p.custom_types import TProtocol
 from libp2p.peer.id import ID as PeerID
 from libp2p.peer.peerinfo import PeerInfo, info_from_p2p_addr
 
@@ -100,7 +101,7 @@ class Libp2pHost:
         self._host = new_host(key_pair=kp)
 
         async with self.host.run(listen_addrs=[listen]):
-            self.host.set_stream_handler(__protocol_id__, self._handle_stream)
+            self.host.set_stream_handler(TProtocol(__protocol_id__), self._handle_stream)
             log.info(
                 "libp2p_host.listening",
                 peer_id=self.peer_id.to_base58(),
@@ -116,7 +117,7 @@ class Libp2pHost:
 
     async def send(self, peer_id: PeerID, payload: bytes) -> bytes | None:
         try:
-            stream = await self.host.new_stream(peer_id, [__protocol_id__])
+            stream = await self.host.new_stream(peer_id, [TProtocol(__protocol_id__)])
         except Exception as exc:
             log.warning("libp2p_host.stream_open_failed", peer=peer_id.to_base58(), err=str(exc))
             raise
@@ -128,10 +129,8 @@ class Libp2pHost:
                 return None
             return line
         finally:
-            try:
+            with contextlib.suppress(Exception):
                 await stream.close()
-            except Exception:
-                pass
 
     @staticmethod
     async def _read_line(stream: INetStream) -> bytes:
@@ -164,10 +163,8 @@ class Libp2pHost:
         except Exception as exc:
             log.warning("libp2p_host.inbound_failed", peer=peer_id.to_base58(), err=str(exc))
         finally:
-            try:
+            with contextlib.suppress(Exception):
                 await stream.close()
-            except Exception:
-                pass
 
 
 # ---- Helpers for transports ---------------------------------------------

@@ -36,12 +36,12 @@ won't ever start it.
 
 from __future__ import annotations
 
+import contextlib
 import platform
-import struct
 import time
-import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
+from typing import Any
 
 import trio
 
@@ -147,9 +147,7 @@ class BluetoothTransport(Transport):
         # happens when we try to start the peripheral. We return True for
         # any system where the libs imported OK and let start() fail
         # gracefully (which the manager catches).
-        if platform.system() not in ("Darwin", "Linux", "Windows"):
-            return False
-        return True
+        return platform.system() in ("Darwin", "Linux", "Windows")
 
     # ---- Lifecycle --------------------------------------------------
 
@@ -167,7 +165,7 @@ class BluetoothTransport(Transport):
         """Bring up advertising + scanning. Runs until cancelled."""
 
         try:
-            bleak_mod, bless_mod = _import_ble()  # type: ignore[misc]
+            bleak_mod, bless_mod = _import_ble()
         except TransportUnavailable as exc:
             log.warning("bluetooth.unavailable", err=str(exc))
             return
@@ -222,7 +220,8 @@ class BluetoothTransport(Transport):
         BleakScanner = bleak_mod.BleakScanner  # type: ignore[attr-defined]
         BleakClient = bleak_mod.BleakClient  # type: ignore[attr-defined]
 
-        async def detection_callback(device, advertisement_data) -> None:
+        # bleak/bless are optional extras without usable stubs here: Any.
+        async def detection_callback(device: Any, advertisement_data: Any) -> None:
             uuids = (advertisement_data.service_uuids or [])
             if ONDA_SERVICE_UUID.lower() not in [u.lower() for u in uuids]:
                 return
@@ -245,24 +244,18 @@ class BluetoothTransport(Transport):
         try:
             await trio.sleep_forever()
         finally:
-            try:
+            with contextlib.suppress(Exception):
                 await scanner.stop()
-            except Exception:
-                pass
-            try:
+            with contextlib.suppress(Exception):
                 await server.stop()
-            except Exception:
-                pass
 
     async def stop(self) -> None:
         if self._discover_send is not None:
             await self._discover_send.aclose()
         # Disconnect any open central connections.
         for peer in list(self._peers.values()):
-            try:
+            with contextlib.suppress(Exception):
                 await peer.client.disconnect()  # type: ignore[attr-defined]
-            except Exception:
-                pass
         self._peers.clear()
         self._handler = None
 
@@ -309,7 +302,7 @@ class BluetoothTransport(Transport):
 
     # ---- Central role internals -------------------------------------
 
-    async def _connect_central(self, addr: str, BleakClient) -> None:
+    async def _connect_central(self, addr: str, BleakClient: Any) -> None:
         client = BleakClient(addr)
         try:
             await client.connect()
@@ -342,10 +335,8 @@ class BluetoothTransport(Transport):
             last_seen=rp.last_seen,
         )
         if self._discover_send is not None:
-            try:
+            with contextlib.suppress(trio.WouldBlock):
                 self._discover_send.send_nowait(ep)
-            except trio.WouldBlock:
-                pass
         log.info("bluetooth.connected", addr=addr, did=did)
 
     def _on_outbound_notify(self, addr: str, data: bytes) -> None:
@@ -375,13 +366,13 @@ class BluetoothTransport(Transport):
 
     # ---- Peripheral role internals ----------------------------------
 
-    def _on_read_request(self, characteristic, **_) -> bytes:
+    def _on_read_request(self, characteristic: Any, **_: Any) -> bytes:
         # Bless calls this synchronously to satisfy a GATT read.
         if str(characteristic.uuid).lower() == ONDA_DID_CHAR_UUID.lower():
             return self.identity.did.encode("utf-8")
         return b""
 
-    def _on_write_request(self, characteristic, value: bytes, **_) -> None:
+    def _on_write_request(self, characteristic: Any, value: bytes, **_: Any) -> None:
         # Bless calls this synchronously when a central writes a fragment
         # to our INBOUND characteristic. We feed the reassembler; once a
         # complete payload arrives, we forward it to the manager handler
@@ -431,7 +422,7 @@ class BluetoothTransport(Transport):
             return
         try:
             char = self._server.get_characteristic(ONDA_OUTBOUND_CHAR_UUID)  # type: ignore[attr-defined]
-            char.value = payload  # type: ignore[attr-defined]
+            char.value = payload
             self._server.update_value(ONDA_SERVICE_UUID, ONDA_OUTBOUND_CHAR_UUID)  # type: ignore[attr-defined]
         except Exception as exc:
             log.warning("bluetooth.notify_failed", err=str(exc))
