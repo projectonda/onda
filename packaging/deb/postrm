@@ -1,0 +1,30 @@
+#!/bin/sh
+# postrm for onda.
+#
+# Data policy: /var/lib/onda (identity + memory) is NEVER deleted by the
+# package, not even on purge. Losing the identity means losing the node's
+# DID; deleting it must be an explicit admin action. The `onda` system user
+# is kept too, because it owns that data.
+set -e
+
+if [ "$1" = "remove" ] && [ -d /run/systemd/system ]; then
+    systemctl --system daemon-reload >/dev/null || true
+fi
+
+if [ "$1" = "remove" ]; then
+    deb-systemd-helper mask 'onda.service' >/dev/null || true
+fi
+
+if [ "$1" = "purge" ]; then
+    deb-systemd-helper purge 'onda.service' >/dev/null || true
+    deb-systemd-helper unmask 'onda.service' >/dev/null || true
+    # dpkg removes the conffile itself; clean up leftovers and the directory.
+    rm -f /etc/onda/onda.env.dpkg-old /etc/onda/onda.env.dpkg-dist /etc/onda/onda.env.dpkg-new
+    rmdir /etc/onda 2>/dev/null || true
+    if [ -d /var/lib/onda ]; then
+        echo "onda: node data kept in /var/lib/onda (identity, memory)." >&2
+        echo "onda: delete it manually only if you want to lose this node's identity." >&2
+    fi
+fi
+
+exit 0

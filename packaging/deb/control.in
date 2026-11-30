@@ -1,0 +1,16 @@
+Package: onda
+Version: @VERSION@
+Architecture: amd64
+Maintainer: Project Onda <hello@projectonda.com>
+Section: net
+Priority: optional
+Installed-Size: @INSTALLED_SIZE@
+Depends: @DEPENDS@
+Homepage: https://projectonda.com
+Description: Onda node: peer-to-peer protocol for personal AIs
+ Runs an Onda node as the systemd service `onda` under the system user
+ `onda`. The Python application and its dependencies ship in a
+ self-contained virtual environment under /opt/onda; state lives in
+ /var/lib/onda and configuration in /etc/onda/onda.env.
+ .
+ The LLM runtime (e.g. Ollama) is not included.
