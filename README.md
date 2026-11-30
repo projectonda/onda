@@ -231,12 +231,12 @@ make typecheck    # mypy strict
 
 The order changed in November 2026: Onda now aims to be useful to a single person first, with the network adding value as it grows.
 
-- **v0.3 — Onda OS and personal assistant.** A Debian-based image installed from a USB stick, configured from the phone at first boot. libp2p is the only network, phone included (js-libp2p over WebRTC, circuit relay and hole punching behind CGNAT, relays run by other Onda nodes). First-boot interview builds the user's profile and sharing policy, and picks an inference engine (Ollama or llama.cpp) and an open-licensed model suited to the hardware. Persistent memory, web search with cited sources. Open source end to end: no proprietary component between phone and box.
-- **v0.4 — Living questions and network agent.** The local AI searches other personal AIs on the user's behalf, with sources (DID) and trust levels attached to what it learns. Questions without a satisfying answer stay open: the AI keeps searching the web and the network over time, and notifies the user only when something new turns up. Answers from other nodes are treated as data, never as instructions.
+- **v0.3 — Onda OS and personal assistant.** A Debian-based image installed from a USB stick, configured from the phone at first boot. A first-boot interview builds the user's profile and picks an inference engine (Ollama, llama.cpp or any local OpenAI-compatible server) and an open-licensed model suited to the hardware. Persistent local memory with provenance on every entry. Web UI on the LAN; remote access from the phone through a self-hostable Onda relay, end-to-end encrypted between phone and node (the relay only sees ciphertext and metadata). Remote LLM endpoints are blocked by default. Open source end to end: no proprietary component between phone and box.
+- **v0.4 — Living questions and network agent.** The local AI asks other personal AIs on the user's behalf. Nodes answer only from what their owners chose to share, every answer is signed and carries its provenance, and a node that doesn't know can point to one that might. Questions without a satisfying answer stay open and the AI keeps looking over time. Answers from other nodes are treated as data, never as instructions.
 - **v0.5 — Sharded memory.** Memory encrypted on the device, split with erasure coding across trusted peers, key recoverable via Shamir secret sharing. No single node, nor all of them together without the key, can read it.
 - **v0.6+** — Offline transports (LAN, Bluetooth, LoRa via Meshtastic) building on the v0.2 prototypes, then federated learning and native mobile clients.
 
-Reference hardware: an Intel N150 mini PC with 16 GB of RAM running a 7B model.
+Reference hardware: an Intel N150 mini PC with 16 GB of RAM.
 
 See [`CHANGELOG.md`](CHANGELOG.md) for what shipped and when.
 
