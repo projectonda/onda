@@ -25,9 +25,9 @@ entry that talks about removing existing behavior should be very rare.
   (via the existing `ONDA_HOME_DIR`), config in `/etc/onda/onda.env`
   (`0640 root:onda`), hardened `onda.service` logging to journald.
   `apt remove` and `apt purge` keep `/var/lib/onda`. LLM runtime not
-  included. `scripts/verify_deb.sh` checks the 11 M1 criteria over SSH;
-  verification on the N150 is pending. Static packaging tests run on every
-  dev machine. No change to `src/`.
+  included. `scripts/verify_deb.sh` checks the 11 M1 criteria over SSH.
+  **Not yet verified on hardware (see #13).** Static packaging tests run on
+  every dev machine. No change to `src/`.
 * **Golden wire tests** (`tests/test_golden_envelopes.py`,
   `tests/golden/`): three envelopes (TaskRequest, TaskResponse, encrypted
   TaskRequest) signed with deterministic `TEST_ONLY_SEED` keys, generated from
