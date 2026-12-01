@@ -19,6 +19,22 @@ entry that talks about removing existing behavior should be very rare.
 
 ### Added
 
+* **Local LLM guard and `openai_compat` backend** (v0.3 M2-A,
+  `src/onda/llm_guard.py`, `docs/v0.3-m2.md`): `ONDA_LLM_BACKEND=openai_compat`
+  for any OpenAI-compatible server. Endpoint tiers: loopback always
+  allowed; private LAN after a per-host confirmation; public only with
+  `ONDA_ALLOW_REMOTE_LLM=true` plus a confirmation. Checked at start and
+  before every request; redirects refused. `ONDA_ENFORCE_LOCAL_LLM` extends
+  the guard to Ollama (off in the library, on in the .deb).
+* **Memory provenance** (M2-B): `source` column (`self` / `peer:<did>` /
+  `remote_llm:<host>`), schema versioned with `PRAGMA user_version`;
+  automatic additive migration with a `memory.sqlite.bak-v0` backup; v0.2
+  queries keep working and v0.2 inserts get `source=self`.
+* **First-boot interview and profile store** (M2-C, `src/onda/interview.py`,
+  `src/onda/profile.py`): questionnaire v1 (8 questions, city optional) in
+  `<node_dir>/profile.sqlite` (0600, created lazily); IPC `profile.get`,
+  `profile.next`, `profile.answer`. The profile is never put in the prompt
+  used to answer other nodes.
 * **Debian package and systemd service** (v0.3 M1, `packaging/deb/`,
   `docs/packaging.md`): `.deb` for Debian 13 amd64 with a self-contained venv
   in `/opt/onda`, system user `onda`, state in `/var/lib/onda/<name>/`

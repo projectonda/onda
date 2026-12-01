@@ -24,10 +24,13 @@ import trio
 
 from .config import OndaSettings
 from .identity import Identity
+from .interview import Interview, InterviewError
 from .ipc import IPCError, IPCServer
-from .llm import LLMBackend, build_prompt, make_backend
+from .llm import LLMBackend, build_prompt, make_backend, preflight_endpoint
+from .llm_guard import LLMEndpointBlocked
 from .log import get_logger
 from .memory import MemoryStore
+from .profile import ProfileStore
 from .protocol import (
     DiscoveryBody,
     Envelope,
@@ -72,7 +75,14 @@ class Node:
             name=settings.name, path=settings.identity_path
         )
         self.memory = MemoryStore(settings.memory_path)
-        self.llm: LLMBackend = make_backend(settings)
+        # v0.3: profile.sqlite is created lazily (first interview answer or
+        # LLM confirmation), so v0.2 nodes get no new file.
+        self.profile = ProfileStore(settings.profile_path)
+        self.interview = Interview(self.profile)
+        self.llm: LLMBackend = make_backend(
+            settings, confirmations=self.profile.confirmed_llm_hosts
+        )
+        self._preflight_llm()
 
         # ADD-ONLY: in v1 we keep the single LibP2PTransport. In v2 we
         # additionally spin up the multi-transport stack. `self.transport`
@@ -369,6 +379,27 @@ class Node:
         self.ipc.register("peers", self._ipc_peers)
         self.ipc.register("recv", self._ipc_recv)
         self.ipc.register("info", self._ipc_info)
+        # v0.3: first-boot interview (driven by the web wizard).
+        self.ipc.register("profile.get", self._ipc_profile_get)
+        self.ipc.register("profile.next", self._ipc_profile_next)
+        self.ipc.register("profile.answer", self._ipc_profile_answer)
+
+    def _preflight_llm(self) -> None:
+        """Log whether the configured LLM endpoint passes the guard (v0.3).
+
+        A blocked endpoint does not stop the daemon: the owner must be able
+        to reach the UI and confirm (or change) it. Requests fail until then.
+        """
+
+        try:
+            decision = preflight_endpoint(
+                self.settings, confirmations=self.profile.confirmed_llm_hosts
+            )
+        except LLMEndpointBlocked as exc:
+            log.warning("llm.endpoint_blocked", host=exc.host, tier=exc.tier, reason=exc.reason)
+            return
+        if decision is not None:
+            log.info("llm.endpoint_allowed", host=decision.host, tier=decision.tier)
 
     async def _ipc_ask(self, params: dict[str, Any]) -> dict[str, Any]:
         prompt = params.get("prompt", "").strip()
@@ -440,7 +471,26 @@ class Node:
         if not content:
             raise IPCError(code="bad_params", message="content is required")
         frag = self.memory.remember(content=content, tags=tags)
-        return {"id": frag.id, "created_at": frag.created_at}
+        return {"id": frag.id, "created_at": frag.created_at, "source": frag.source}
+
+    # ---- v0.3: interview ---------------------------------------------------
+
+    async def _ipc_profile_get(self, _: dict[str, Any]) -> dict[str, Any]:
+        return self.interview.state()
+
+    async def _ipc_profile_next(self, _: dict[str, Any]) -> dict[str, Any]:
+        nxt = self.interview.next()
+        return {"next": None if nxt is None else nxt.to_public()}
+
+    async def _ipc_profile_answer(self, params: dict[str, Any]) -> dict[str, Any]:
+        question_id = params.get("question_id")
+        if not isinstance(question_id, str) or not question_id:
+            raise IPCError(code="bad_params", message="question_id is required")
+        try:
+            nxt = self.interview.answer(question_id, params.get("value"))
+        except InterviewError as exc:
+            raise IPCError(code="bad_answer", message=str(exc)) from exc
+        return {"next": None if nxt is None else nxt.to_public(), "complete": nxt is None}
 
     async def _ipc_peers(self, _: dict[str, Any]) -> dict[str, Any]:
         peers: list[dict[str, Any]] = []
