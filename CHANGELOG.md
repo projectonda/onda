@@ -19,6 +19,15 @@ entry that talks about removing existing behavior should be very rare.
 
 ### Added
 
+* **Debian package and systemd service** (v0.3 M1, `packaging/deb/`,
+  `docs/packaging.md`): `.deb` for Debian 13 amd64 with a self-contained venv
+  in `/opt/onda`, system user `onda`, state in `/var/lib/onda/<name>/`
+  (via the existing `ONDA_HOME_DIR`), config in `/etc/onda/onda.env`
+  (`0640 root:onda`), hardened `onda.service` logging to journald.
+  `apt remove` and `apt purge` keep `/var/lib/onda`. LLM runtime not
+  included. `scripts/verify_deb.sh` checks the 11 M1 criteria over SSH;
+  verification on the N150 is pending. Static packaging tests run on every
+  dev machine. No change to `src/`.
 * **Golden wire tests** (`tests/test_golden_envelopes.py`,
   `tests/golden/`): three envelopes (TaskRequest, TaskResponse, encrypted
   TaskRequest) signed with deterministic `TEST_ONLY_SEED` keys, generated from

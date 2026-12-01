@@ -1,0 +1,49 @@
+#!/bin/sh
+# postinst for onda. The systemd part mirrors what dh_installsystemd generates
+# (deb-systemd-helper / deb-systemd-invoke), so an admin's `systemctl disable`
+# survives upgrades and a remove + reinstall re-enables the service.
+set -e
+
+case "$1" in
+    configure)
+        if ! getent group onda >/dev/null; then
+            addgroup --system --quiet onda
+        fi
+        if ! getent passwd onda >/dev/null; then
+            adduser --system --quiet --ingroup onda --home /var/lib/onda \
+                --no-create-home --shell /usr/sbin/nologin \
+                --gecos "Onda node" onda
+        fi
+        # State directory: kept on remove and purge (docs/packaging.md).
+        install -d -o onda -g onda -m 0750 /var/lib/onda
+        # Config: readable by the service, editable only by root.
+        chown root:onda /etc/onda/onda.env
+        chmod 0640 /etc/onda/onda.env
+        ;;
+    abort-upgrade|abort-remove|abort-deconfigure)
+        ;;
+    *)
+        echo "postinst called with unknown argument '$1'" >&2
+        exit 1
+        ;;
+esac
+
+if [ "$1" = "configure" ] || [ "$1" = "abort-upgrade" ] || [ "$1" = "abort-deconfigure" ] || [ "$1" = "abort-remove" ]; then
+    deb-systemd-helper unmask 'onda.service' >/dev/null || true
+    if deb-systemd-helper --quiet was-enabled 'onda.service'; then
+        deb-systemd-helper enable 'onda.service' >/dev/null || true
+    else
+        deb-systemd-helper update-state 'onda.service' >/dev/null || true
+    fi
+    if [ -d /run/systemd/system ]; then
+        systemctl --system daemon-reload >/dev/null || true
+        if [ -n "${2:-}" ]; then
+            _action=restart
+        else
+            _action=start
+        fi
+        deb-systemd-invoke "$_action" 'onda.service' >/dev/null || true
+    fi
+fi
+
+exit 0
