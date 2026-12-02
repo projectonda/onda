@@ -51,6 +51,18 @@ entry that talks about removing existing behavior should be very rare.
   signatures and the encrypted vector identical, protecting network
   compatibility with v0.2 nodes.
 
+### Fixed
+
+* **IPC socket bind/listen race** (pre-existing since v0.1): the daemon bound
+  `ipc.sock` and called `listen()` afterwards, so a client that saw the file
+  could get `ECONNREFUSED`; this made `test_two_nodes_exchange_signed_task`
+  fail in about 3-8 % of runs. The socket is now bound on a temporary name
+  (`ipc.tmp`, same directory), set to `0600`, put in listen mode and only
+  then renamed atomically onto `ipc.sock`, so the path never exists before
+  it accepts connections (it is also never briefly more permissive than
+  `0600`). The integration test now waits for a successful connection,
+  not for the file. `tests/test_ipc_socket.py` covers the start-up order.
+
 ## [0.2.0] — 2026-05-09
 
 ### Added — multi-transport stack

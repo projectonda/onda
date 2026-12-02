@@ -35,10 +35,18 @@ def _free_port() -> int:
 def _wait_for_socket(
     path: Path, *, proc: subprocess.Popen | None = None, timeout: float = 30.0
 ) -> None:
+    # Wait for a successful connection, not just for the file: a socket file
+    # can exist before its server is listening.
     start = time.time()
     while time.time() - start < timeout:
         if path.exists():
-            return
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+                try:
+                    probe.connect(str(path))
+                except (ConnectionRefusedError, FileNotFoundError):
+                    pass
+                else:
+                    return
         # If the daemon process died, surface its stderr so we don't time out
         # in silence — historically this was where bad py-libp2p imports hid.
         if proc is not None and proc.poll() is not None:
