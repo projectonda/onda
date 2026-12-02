@@ -1,7 +1,7 @@
 # Debian package and system service (v0.3 M1)
 
-Status: code complete; **verification on the N150 pending** (Debian 13
-installed by the owner, reached over SSH). Until `scripts/verify_deb.sh`
+Status: code complete; **not yet verified on hardware (see #13)**. The
+target is the N150 (Debian 13 installed by the owner, reached over SSH). Until `scripts/verify_deb.sh`
 has run there, nothing in this document counts as verified on real hardware.
 
 ## What the package installs
