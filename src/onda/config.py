@@ -12,7 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -74,10 +74,12 @@ class OndaSettings(BaseSettings):
 
     # --- LLM ------------------------------------------------------------------
 
-    llm_backend: Literal["ollama", "echo"] = Field(
+    llm_backend: Literal["ollama", "echo", "openai_compat"] = Field(
         default="ollama",
         description="`ollama` for real inference; `echo` is a deterministic stub "
-        "used in tests so we don't require a running Ollama for CI.",
+        "used in tests so we don't require a running Ollama for CI; "
+        "`openai_compat` (v0.3) talks to any OpenAI-compatible server "
+        "(llama.cpp server, vLLM, LocalAI...) and only to local ones by default.",
     )
     ollama_url: str = Field(
         default="http://127.0.0.1:11434",
@@ -89,6 +91,39 @@ class OndaSettings(BaseSettings):
         "or mistral:7b — anything Ollama can serve will work.",
     )
     llm_timeout_s: float = Field(default=120.0, ge=1.0)
+
+    # --- v0.3: OpenAI-compatible backend + local-endpoint guard --------------
+    #
+    # Endpoint tiers (src/onda/llm_guard.py): loopback is always allowed; a
+    # private-LAN host (RFC 1918, fc00::/7, link-local, *.local) needs a
+    # per-host confirmation stored in the profile DB; a public host needs
+    # allow_remote_llm=True AND a confirmation. Alternative considered: a
+    # single allow-list setting. Trade-off: a setting can be flipped without
+    # the user ever seeing the warning, the confirmation records that they did.
+    openai_compat_url: str = Field(
+        default="http://127.0.0.1:8080/v1",
+        description="Base URL of the OpenAI-compatible API (the part before "
+        "/chat/completions). Default: llama.cpp server on this machine.",
+    )
+    openai_compat_model: str = Field(
+        default="",
+        description="Model name sent in the request. Empty = omitted (llama.cpp "
+        "serves whatever model it loaded).",
+    )
+    openai_compat_api_key: SecretStr | None = Field(
+        default=None,
+        description="Bearer token, if the server wants one. Never logged.",
+    )
+    allow_remote_llm: bool = Field(
+        default=False,
+        description="Allow a PUBLIC LLM endpoint (prompts and memory leave the "
+        "home network). Still requires a per-host confirmation.",
+    )
+    enforce_local_llm: bool = Field(
+        default=False,
+        description="Apply the endpoint guard to `ollama_url` too. Off in the "
+        "library (v0.2 behavior unchanged), on in the Debian package.",
+    )
 
     # End-to-end deadline for one peer request (envelope out + reply in).
     # Why a *second* timeout next to llm_timeout_s: that one governs the
@@ -164,6 +199,11 @@ class OndaSettings(BaseSettings):
     @property
     def proximity_mailbox_path(self) -> Path:
         return self.node_dir / "proximity_mailbox.sqlite"
+
+    @property
+    def profile_path(self) -> Path:
+        # v0.3: first-boot interview answers + remote-LLM confirmations.
+        return self.node_dir / "profile.sqlite"
 
     @property
     def ipc_socket_path(self) -> Path:
