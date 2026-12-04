@@ -1,0 +1,58 @@
+# Continuous integration: the same checks every PR must pass locally
+# (`make test-no-llm`, `make lint`, `make typecheck`), on the two Python
+# versions v0.3 supports. No Ollama: test-no-llm uses the echo backend.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Python ${{ matrix.python-version }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      # fastecdsa (a py-libp2p dependency) builds against GMP when no wheel
+      # matches; same requirement as packaging/deb/build.sh.
+      - name: System packages
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgmp-dev
+
+      # Same venv layout as `make install`, so the Makefile targets work as-is.
+      - name: Install
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --upgrade pip wheel
+          .venv/bin/pip install -e ".[dev]"
+
+      - name: Tests (make test-no-llm)
+        run: make test-no-llm
+
+      - name: Lint (make lint)
+        if: ${{ !cancelled() }}
+        run: make lint
+
+      - name: Typecheck (make typecheck)
+        if: ${{ !cancelled() }}
+        run: make typecheck
