@@ -64,11 +64,27 @@ class IPCServer:
             self.socket_path.unlink()
         self.socket_path.parent.mkdir(parents=True, exist_ok=True)
 
+        # Bind on a temporary name, restrict it, listen, and only then rename
+        # it onto the final path. The final path therefore appears already
+        # listening and already 0o600: a client that sees the file can
+        # connect. (Binding the final path directly left a window between
+        # bind() and listen() in which connect() got ECONNREFUSED.)
+        tmp_path = self._tmp_socket_path()
+        with contextlib.suppress(FileNotFoundError):
+            tmp_path.unlink()
+
         sock = trio.socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        await sock.bind(str(self.socket_path))
-        sock.listen(16)
-        # 0o600: only the owning user can talk to the daemon.
-        os.chmod(self.socket_path, 0o600)
+        try:
+            await sock.bind(str(tmp_path))
+            # 0o600: only the owning user can talk to the daemon.
+            os.chmod(tmp_path, 0o600)
+            sock.listen(16)
+            os.replace(tmp_path, self.socket_path)  # atomic on POSIX
+        except BaseException:
+            sock.close()
+            with contextlib.suppress(FileNotFoundError):
+                tmp_path.unlink()
+            raise
         log.info("ipc.listening", path=str(self.socket_path))
 
         try:
@@ -85,6 +101,15 @@ class IPCServer:
             sock.close()
             with contextlib.suppress(FileNotFoundError):
                 self.socket_path.unlink()
+
+    def _tmp_socket_path(self) -> Path:
+        # Same directory (rename must not cross filesystems) and no longer
+        # than the final name for the usual `ipc.sock`: AF_UNIX paths are
+        # limited to 104 bytes on macOS and 108 on Linux.
+        tmp = self.socket_path.with_suffix(".tmp")
+        if tmp == self.socket_path:
+            tmp = self.socket_path.with_name(self.socket_path.name + "~")
+        return tmp
 
     async def _handle_client_safe(self, client: trio.socket.SocketType) -> None:
         """Wrapper that swallows expected client-side disconnect errors.
