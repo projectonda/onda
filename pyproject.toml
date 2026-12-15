@@ -53,6 +53,11 @@ dependencies = [
 ble = ["bleak>=0.21", "bless>=0.2.6"]
 wifi-direct = ["pywifi>=1.1.12"]
 all-transports = ["bleak>=0.21", "bless>=0.2.6", "pywifi>=1.1.12"]
+# v0.3 web UI (setup, login; wizard in a later PR). Optional so a library
+# user or a headless v0.2 node installs nothing new; the .deb installs it.
+# starlette on hypercorn's trio worker: same event loop as libp2p and IPC
+# (decision and evidence in docs/v0.3-spike.md, section 3).
+web = ["starlette>=0.40", "hypercorn[trio]>=0.17", "argon2-cffi>=23.1"]
 
 dev = [
   "pytest>=8.0",
@@ -64,6 +69,10 @@ dev = [
   "bleak>=0.21",
   "bless>=0.2.6",
   "pywifi>=1.1.12",
+  # web extra, so the web UI tests run in dev and CI
+  "starlette>=0.40",
+  "hypercorn[trio]>=0.17",
+  "argon2-cffi>=23.1",
 ]
 
 [project.scripts]

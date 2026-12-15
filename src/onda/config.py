@@ -178,6 +178,42 @@ class OndaSettings(BaseSettings):
     proximity_max_hops: int = Field(default=4, ge=1, le=32)
     proximity_max_mailbox_rows: int = Field(default=1000, ge=10)
 
+    # --- v0.3: web UI (M2 web part; needs the `onda[web]` extra) -------------
+    #
+    # Off in the library (a v0.2 node opens no new port and creates no new
+    # file); on in the Debian package. Plain HTTP on the LAN in v0.3: a known
+    # limitation, see docs/v0.3-m2-web.md.
+    web_enabled: bool = Field(
+        default=False,
+        description="Serve the web UI (setup, login). Requires `onda[web]`.",
+    )
+    web_host: str = Field(
+        default="127.0.0.1",
+        description="Bind address of the web UI. The .deb sets 0.0.0.0 (LAN).",
+    )
+    web_port: int = Field(
+        default=7466,
+        ge=1,
+        le=65535,
+        description="TCP port of the web UI. 7466 is unassigned at IANA; "
+        "8080 is avoided (llama.cpp's default).",
+    )
+    web_allowed_hosts: list[str] = Field(
+        default_factory=list,
+        description="Extra Host header names the web UI accepts, besides IP "
+        "literals, localhost and *.local (DNS-rebinding protection).",
+    )
+    web_session_ttl_s: int = Field(
+        default=30 * 24 * 3600,
+        ge=60,
+        description="Absolute lifetime of a login session.",
+    )
+    web_session_idle_s: int = Field(
+        default=7 * 24 * 3600,
+        ge=60,
+        description="A session unused for this long expires.",
+    )
+
     # --- Misc -----------------------------------------------------------------
 
     log_level: str = Field(default="INFO")
@@ -204,6 +240,11 @@ class OndaSettings(BaseSettings):
     def profile_path(self) -> Path:
         # v0.3: first-boot interview answers + remote-LLM confirmations.
         return self.node_dir / "profile.sqlite"
+
+    @property
+    def auth_path(self) -> Path:
+        # v0.3: web UI password hash, sessions and the one-time setup code.
+        return self.node_dir / "auth.sqlite"
 
     @property
     def ipc_socket_path(self) -> Path:
