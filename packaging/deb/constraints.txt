@@ -79,5 +79,5 @@ u-msgpack-python==2.8.0
 urllib3==2.7.0
 varint==1.0.2
 wsproto==1.3.2
-zeroconf==0.147.3
+zeroconf==0.154.1
 zipp==3.23.1
