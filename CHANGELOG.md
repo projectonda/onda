@@ -19,6 +19,17 @@ entry that talks about removing existing behavior should be very rare.
 
 ### Added
 
+* **Web UI server and access control** (v0.3 M2 web part 1, `src/onda/web/`,
+  `docs/v0.3-m2-web.md`): Starlette on hypercorn's trio worker inside the
+  node's nursery, behind `ONDA_WEB_ENABLED` (off in the library, on in the
+  .deb) and the optional extra `onda[web]`; port 7466 (`ONDA_WEB_PORT`).
+  argon2id password (at least 10 characters, common passwords and the node
+  name refused), one-time setup code for the first access
+  (`onda setup-code`), `onda passwd`, sessions in `HttpOnly`
+  `SameSite=Strict` cookies with only their hash stored (`auth.sqlite`,
+  0600), throttling of wrong passwords and codes, strict security headers,
+  Host check against DNS rebinding, CSRF checks. Plain HTTP on the LAN is a
+  documented v0.3 limitation.
 * **Continuous integration** (`.github/workflows/ci.yml`): GitHub Actions
   runs `make test-no-llm`, `make lint` and `make typecheck` on Python 3.12
   and 3.13 for every pull request and every push to `main`. The README badge

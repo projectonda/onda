@@ -64,8 +64,10 @@ out="$(cd "$out" && pwd)"
 echo ">> creating venv"
 "$python" -m venv "$venv_stage"
 "$venv_stage/bin/pip" --disable-pip-version-check wheel --no-deps -w "$work/wheels" "$repo"
+whl="$(ls "$work"/wheels/onda-*.whl)"
+# [web]: the v0.3 web UI (starlette, hypercorn, argon2-cffi), pinned too.
 "$venv_stage/bin/pip" --disable-pip-version-check install --no-cache-dir \
-    -c "$here/constraints.txt" "$work"/wheels/onda-*.whl
+    -c "$here/constraints.txt" "${whl}[web]"
 
 # Relocate: the venv was created under $stage, it will live at $prefix/venv.
 # Text files (script shebangs, activate*, pyvenv.cfg) carry the build path;

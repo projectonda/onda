@@ -51,6 +51,21 @@ sudo -u onda onda peers
 journalctl -u onda -f
 ```
 
+## Web UI (v0.3)
+
+The package enables the web UI on the LAN (`ONDA_WEB_ENABLED=true`,
+`ONDA_WEB_HOST=0.0.0.0`, port 7466, plain HTTP: a known v0.3 limitation).
+At first access the page asks for a one-time setup code:
+
+```sh
+sudo -u onda onda setup-code   # e.g. ABCD-EFGH; until the password is set
+sudo -u onda onda passwd       # forgotten password: set a new one
+```
+
+The settings the first-boot wizard chooses (LLM backend, URL, model) are not
+defined in `onda.env`: an `ONDA_*` line would override the wizard on every
+boot. Details: `docs/v0.3-m2-web.md`.
+
 ## The service
 
 `Restart=on-failure` (5 s), `User=onda`, logs to journald, enabled for

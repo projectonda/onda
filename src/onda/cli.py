@@ -310,6 +310,44 @@ def info(
     _print_json(result)
 
 
+@app.command(
+    "setup-code",
+    help="Show the one-time code the web UI asks for at first access (v0.3).",
+)
+def setup_code(
+    ctx: typer.Context,
+    name: Annotated[str, typer.Option("--name", help="Which daemon to use.")] = "default",
+) -> None:
+    try:
+        result = _client(name, ctx).call("web.setup_code")
+    except IPCError as exc:
+        typer.echo(f"error: {exc.code}: {exc.message}", err=True)
+        raise typer.Exit(code=2) from exc
+    code = result.get("setup_code")
+    if code is None:
+        typer.echo("setup already completed (use `onda passwd` to set a new password)", err=True)
+        raise typer.Exit(code=1)
+    typer.echo(code)
+
+
+@app.command(help="Set a new web UI password; ends every web session (v0.3).")
+def passwd(
+    ctx: typer.Context,
+    name: Annotated[str, typer.Option("--name", help="Which daemon to use.")] = "default",
+) -> None:
+    password = typer.prompt(
+        "New password (at least 10 characters)",
+        hide_input=True,
+        confirmation_prompt="Repeat the password",
+    )
+    try:
+        _client(name, ctx).call("web.set_password", {"password": password})
+    except IPCError as exc:
+        typer.echo(f"error: {exc.code}: {exc.message}", err=True)
+        raise typer.Exit(code=2) from exc
+    typer.echo("password changed; all web sessions ended")
+
+
 @app.command(help="Generate a fresh DID identity in ~/.onda/<name>/ without starting a daemon.")
 def init(
     ctx: typer.Context,

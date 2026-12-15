@@ -160,3 +160,50 @@ def test_constraints_pin_the_tested_libp2p() -> None:
     )
     assert pins["libp2p"] == "0.6.0"
     assert "onda" not in pins
+
+
+# ---- v0.3 web UI (M2 web part) ------------------------------------------------
+
+# Settings the first-boot wizard chooses and stores in the node directory.
+# Order of precedence (decision D5): CLI flags, then ONDA_* variables, then
+# the wizard's choice, then defaults. If onda.env defined any of these, the
+# wizard's choice would be silently ignored on every boot.
+WIZARD_KEYS = {
+    "ONDA_LLM_BACKEND",
+    "ONDA_OLLAMA_URL",
+    "ONDA_OLLAMA_MODEL",
+    "ONDA_OPENAI_COMPAT_URL",
+    "ONDA_OPENAI_COMPAT_MODEL",
+    "ONDA_OPENAI_COMPAT_API_KEY",
+}
+
+
+def test_env_file_leaves_wizard_settings_alone() -> None:
+    fields = {f"ONDA_{name.upper()}" for name in OndaSettings.model_fields}
+    assert fields >= WIZARD_KEYS  # the list itself stays in sync with the settings
+    defined = set(_env_lines())
+    assert not defined & WIZARD_KEYS, f"onda.env must not set {sorted(defined & WIZARD_KEYS)}"
+    # ONDA_START_ARGS must not smuggle them in as flags either.
+    start_args = _env_lines().get("ONDA_START_ARGS", "")
+    for flag in ("--llm-backend", "--ollama-model"):
+        assert flag not in start_args
+
+
+def test_env_file_enables_the_web_ui_on_the_lan() -> None:
+    env = _env_lines()
+    assert env["ONDA_WEB_ENABLED"] == "true"
+    assert env["ONDA_WEB_HOST"] == "0.0.0.0"
+    assert "ONDA_WEB_PORT" not in env  # default 7466
+
+
+def test_build_installs_the_web_extra_pinned() -> None:
+    build = (DEB / "build.sh").read_text()
+    assert '"${whl}[web]"' in build
+    assert '-c "$here/constraints.txt"' in build
+    pins = dict(
+        line.split("==", 1)
+        for line in (DEB / "constraints.txt").read_text().splitlines()
+        if line and not line.startswith("#")
+    )
+    for dist in ("starlette", "hypercorn", "argon2-cffi", "argon2-cffi-bindings", "h2"):
+        assert dist in pins, f"{dist} is not pinned"
