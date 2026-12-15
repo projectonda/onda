@@ -19,6 +19,12 @@ entry that talks about removing existing behavior should be very rare.
 
 ### Added
 
+* **Continuous integration** (`.github/workflows/ci.yml`): GitHub Actions
+  runs `make test-no-llm`, `make lint` and `make typecheck` on Python 3.12
+  and 3.13 for every pull request and every push to `main`. The README badge
+  now shows the CI result instead of a static test count; the README also
+  states that v0.3 is in development and that the .deb awaits hardware
+  verification (#13).
 * **Local LLM guard and `openai_compat` backend** (v0.3 M2-A,
   `src/onda/llm_guard.py`, `docs/v0.3-m2.md`): `ONDA_LLM_BACKEND=openai_compat`
   for any OpenAI-compatible server. Endpoint tiers: loopback always

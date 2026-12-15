@@ -1,6 +1,6 @@
 # Onda
 
-![Tests](https://img.shields.io/badge/tests-59%20passing-green)
+[![CI](https://github.com/projectonda/onda/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/projectonda/onda/actions/workflows/ci.yml)
 ![License](https://img.shields.io/badge/license-Apache%202.0-blue)
 ![Python](https://img.shields.io/badge/python-3.12%2B-blue)
 ![Status](https://img.shields.io/badge/status-early%20development-orange)
@@ -22,6 +22,8 @@ Onda is the **reference implementation**, in Python. It is intentionally readabl
 - **Proximity / store-and-forward** — sealed end-to-end carriers passed between nodes that physically meet, for nodes that never share a network ("sneakernet")
 
 See [`CHANGELOG.md`](CHANGELOG.md) and [`docs/network-architecture.md`](docs/network-architecture.md) for the full v0.2 details.
+
+**v0.3** (in development, not released): see the [Roadmap](#roadmap) and the `[Unreleased]` section of [`CHANGELOG.md`](CHANGELOG.md). The Debian package is not yet verified on hardware ([#13](https://github.com/projectonda/onda/issues/13)); that verification blocks the v0.3.0 release.
 
 ## What you get in v0.1
 
@@ -211,7 +213,7 @@ onda/
 │   ├── config.py       pydantic-settings
 │   ├── network/        TransportManager + base ABC (v0.2)
 │   └── transports/     internet, lan, bluetooth, wifi_direct, proximity (v0.2)
-├── tests/              protocol, identity, memory, transport, manager (59 tests)
+├── tests/              protocol, identity, memory, transport, manager (181 tests)
 ├── examples/           demo scripts
 ├── docs/               network architecture, transports, Pi setup
 ├── pyproject.toml
