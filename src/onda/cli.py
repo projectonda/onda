@@ -14,10 +14,12 @@ on the same laptop, as the spec demo requires.
 from __future__ import annotations
 
 import json
-from typing import Annotated
+from typing import Annotated, TypeVar
 
+import click
 import trio
 import typer
+from click.core import ParameterSource
 
 from .config import OndaSettings
 from .identity import Identity
@@ -35,10 +37,32 @@ app = typer.Typer(
 
 # ---- Helpers ------------------------------------------------------------
 
+_T = TypeVar("_T")
+
+
+def _from_cli(param: str, value: _T) -> _T | None:
+    """`value` if the option was given on the command line, else None.
+
+    Option defaults (`--port 9001`, `--name default`, ...) are the same as
+    the `OndaSettings` defaults, but passing them as explicit overrides made
+    every `ONDA_*` variable for those options ineffective (issue #11).
+    Returning None for an option left at its default lets pydantic-settings
+    apply env vars, then its own (identical) defaults. Outside a Click
+    context (direct calls), the value is passed through as before.
+    """
+
+    ctx = click.get_current_context(silent=True)
+    if ctx is None:
+        return value
+    source = ctx.get_parameter_source(param)
+    if source in (None, ParameterSource.DEFAULT, ParameterSource.DEFAULT_MAP):
+        return None
+    return value
+
 
 def _settings_from_args(
     *,
-    name: str,
+    name: str | None,
     port: int | None = None,
     host: str | None = None,
     bootstrap: list[str] | None = None,
@@ -52,10 +76,15 @@ def _settings_from_args(
     enable_bluetooth: bool | None = None,
     enable_wifi_direct: bool | None = None,
     enable_proximity: bool | None = None,
+    log_level: str | None = None,
 ) -> OndaSettings:
     """Construct settings, with CLI flags overriding env vars + defaults."""
 
-    overrides: dict[str, object] = {"name": name}
+    overrides: dict[str, object] = {}
+    if name is not None:
+        overrides["name"] = name
+    if log_level is not None:
+        overrides["log_level"] = log_level
     if port is not None:
         overrides["port"] = port
     if host is not None:
@@ -86,7 +115,7 @@ def _settings_from_args(
 
 
 def _client(name: str) -> IPCClient:
-    settings = _settings_from_args(name=name)
+    settings = _settings_from_args(name=_from_cli("name", name))
     return IPCClient(settings.ipc_socket_path)
 
 
@@ -145,21 +174,23 @@ def start(
         ),
     ] = False,
 ) -> None:
-    configure_logging(level=log_level)
+    # Only options given on the command line override ONDA_* (issue #11).
     settings = _settings_from_args(
-        name=name,
-        port=port,
-        host=host,
+        name=_from_cli("name", name),
+        port=_from_cli("port", port),
+        host=_from_cli("host", host),
         bootstrap=bootstrap,
-        enable_mdns=not no_mdns,
-        enable_encryption=encrypt,
+        enable_mdns=None if _from_cli("no_mdns", no_mdns) is None else not no_mdns,
+        enable_encryption=_from_cli("encrypt", encrypt),
         llm_backend=llm_backend,
         ollama_model=ollama_model,
-        transport_mode=transport_mode,
-        enable_bluetooth=enable_bluetooth,
-        enable_wifi_direct=enable_wifi_direct,
-        enable_proximity=enable_proximity,
+        transport_mode=_from_cli("transport_mode", transport_mode),
+        enable_bluetooth=_from_cli("enable_bluetooth", enable_bluetooth),
+        enable_wifi_direct=_from_cli("enable_wifi_direct", enable_wifi_direct),
+        enable_proximity=_from_cli("enable_proximity", enable_proximity),
+        log_level=_from_cli("log_level", log_level),
     )
+    configure_logging(level=settings.log_level)
     node = Node(settings)
 
     typer.echo(
@@ -277,12 +308,12 @@ def info(
 def init(
     name: Annotated[str, typer.Option("--name", help="Node name.")] = "default",
 ) -> None:
-    settings = _settings_from_args(name=name)
+    settings = _settings_from_args(name=_from_cli("name", name))
     settings.ensure_dirs()
     if settings.identity_path.exists():
         typer.echo(f"identity already exists at {settings.identity_path}", err=True)
         raise typer.Exit(code=1)
-    ident = Identity.load_or_create(name=name, path=settings.identity_path)
+    ident = Identity.load_or_create(name=settings.name, path=settings.identity_path)
     typer.echo(f"created {ident.did} at {settings.identity_path}")
 
 

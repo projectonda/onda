@@ -38,7 +38,10 @@ def settings_factory(home_dir: Path):
             "name": "test-node",
             "home_dir": home_dir,
             "host": "127.0.0.1",
-            "port": 0,  # let OS pick when libp2p actually binds in integration tests
+            # A valid default (OndaSettings requires 1..65535; 0 was rejected,
+            # issue #15). Node() does not bind it; tests that bind pass their
+            # own free port.
+            "port": 19001,
             "enable_mdns": False,
             "llm_backend": "echo",
         }

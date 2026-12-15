@@ -164,9 +164,9 @@ def test_remote_llm_confirmations(tmp_path: Path) -> None:
 
 # ---- Node wiring ------------------------------------------------------------
 #
-# port=19001: the shared `settings_factory` fixture defaults to port=0, which
-# OndaSettings rejects (ge=1); pre-existing, reported separately. Node() does
-# not bind the port, so any valid value works.
+# port=19001 is explicit here because the shared `settings_factory` fixture
+# used to default to port=0, which OndaSettings rejects (issue #15, now
+# fixed in the fixture). Node() does not bind the port.
 
 
 @pytest.mark.trio

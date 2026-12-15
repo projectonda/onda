@@ -31,10 +31,12 @@ executes the file as shell.
 - `ONDA_HOME_DIR=/var/lib/onda` moves node state out of `~/.onda`. This is
   the existing v0.1 setting; no new setting was added (decision below).
 - `ONDA_START_ARGS` holds extra flags for `onda start`, e.g.
-  `--transport-mode v2`. `onda start` flags that have a default (name, port,
-  host, transport mode, mDNS, log level) take precedence over the matching
-  `ONDA_*` variables, so those must be set through `ONDA_START_ARGS`. This is
-  pre-existing v0.1 CLI behavior, tracked in issue #11.
+  `--transport-mode v2`. Settings can also be given as `ONDA_*` variables
+  (`ONDA_PORT=9100`, `ONDA_TRANSPORT_MODE=v2`, ...); a flag in
+  `ONDA_START_ARGS` wins over the matching variable. (Before issue #11 was
+  fixed, `onda start` ignored `ONDA_NAME`, `ONDA_PORT`, `ONDA_HOST`,
+  `ONDA_ENABLE_MDNS`, `ONDA_TRANSPORT_MODE` and `ONDA_LOG_LEVEL`, so only
+  flags worked for those.)
 
 After editing: `sudo systemctl restart onda`.
 
