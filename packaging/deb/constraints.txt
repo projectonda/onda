@@ -9,7 +9,7 @@ anyio==4.13.0
 async-generator==1.10
 attrs==26.1.0
 base58==2.1.1
-blake3==1.0.8
+blake3==1.0.12
 certifi==2026.4.22
 cffi==2.0.0
 charset-normalizer==3.4.7
