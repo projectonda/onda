@@ -55,7 +55,7 @@ pydantic-settings==2.14.1
 pygments==2.20.0
 pylsqpack==0.3.24
 pynacl==1.6.2
-pyopenssl==26.2.0
+pyopenssl==26.5.1
 python-baseconv==1.2.2
 python-dotenv==1.2.2
 requests==2.33.1
