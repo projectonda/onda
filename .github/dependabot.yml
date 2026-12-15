@@ -1,0 +1,18 @@
+# Weekly dependency update PRs.
+#
+# - github-actions: the commit SHAs pinned in .github/workflows/ (the
+#   version comment next to each SHA is updated too).
+# - pip in /packaging/deb: the exact versions the .deb ships
+#   (constraints.txt). Each bump is tested by the CI "deb-pinned" jobs.
+#   pyproject.toml lower bounds are not tracked here.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: pip
+    directory: "/packaging/deb"
+    schedule:
+      interval: weekly

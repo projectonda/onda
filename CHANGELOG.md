@@ -25,6 +25,13 @@ entry that talks about removing existing behavior should be very rare.
   now shows the CI result instead of a static test count; the README also
   states that v0.3 is in development and that the .deb awaits hardware
   verification (#13).
+* **CI tests the shipped dependency versions; actions pinned; Dependabot**
+  (`.github/workflows/ci.yml`, `.github/dependabot.yml`): the CI matrix runs
+  every check twice per Python version, with the newest dependencies and with
+  the exact versions the .deb ships (`packaging/deb/constraints.txt`). The
+  GitHub actions are pinned to full commit SHAs (version in a comment).
+  Dependabot proposes weekly updates for the actions and for
+  `constraints.txt`.
 * **Local LLM guard and `openai_compat` backend** (v0.3 M2-A,
   `src/onda/llm_guard.py`, `docs/v0.3-m2.md`): `ONDA_LLM_BACKEND=openai_compat`
   for any OpenAI-compatible server. Endpoint tiers: loopback always
