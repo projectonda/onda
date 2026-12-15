@@ -59,6 +59,17 @@ entry that talks about removing existing behavior should be very rare.
 
 ### Fixed
 
+* **`onda start` and the client commands ignored `ONDA_*` variables** (#11,
+  since v0.1): option defaults were always passed as explicit settings, so
+  `ONDA_NAME`, `ONDA_PORT`, `ONDA_HOST`, `ONDA_ENABLE_MDNS`,
+  `ONDA_ENABLE_ENCRYPTION`, `ONDA_TRANSPORT_MODE`, the v2 transport switches
+  and `ONDA_LOG_LEVEL` had no effect from the CLI. Now only options given on
+  the command line override the environment; with no `ONDA_*` variables set,
+  the result is identical to before (the CLI defaults equal the settings
+  defaults). `--help` output is unchanged. `--log-level` is now also stored
+  in the settings (it only configured logging before).
+* **`settings_factory` test fixture** (#15): defaulted to `port=0`, which
+  `OndaSettings` rejects; now a valid port.
 * **IPC socket bind/listen race** (pre-existing since v0.1): the daemon bound
   `ipc.sock` and called `listen()` afterwards, so a client that saw the file
   could get `ECONNREFUSED`; this made `test_two_nodes_exchange_signed_task`
