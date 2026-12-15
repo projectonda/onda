@@ -16,10 +16,8 @@ from __future__ import annotations
 import json
 from typing import Annotated, TypeVar
 
-import click
 import trio
 import typer
-from click.core import ParameterSource
 
 from .config import OndaSettings
 from .identity import Identity
@@ -40,22 +38,24 @@ app = typer.Typer(
 _T = TypeVar("_T")
 
 
-def _from_cli(param: str, value: _T) -> _T | None:
+def _from_cli(ctx: typer.Context | None, param: str, value: _T) -> _T | None:
     """`value` if the option was given on the command line, else None.
 
     Option defaults (`--port 9001`, `--name default`, ...) are the same as
     the `OndaSettings` defaults, but passing them as explicit overrides made
     every `ONDA_*` variable for those options ineffective (issue #11).
     Returning None for an option left at its default lets pydantic-settings
-    apply env vars, then its own (identical) defaults. Outside a Click
-    context (direct calls), the value is passed through as before.
+    apply env vars, then its own (identical) defaults. Without a context
+    (direct calls), the value is passed through as before.
+
+    The source is compared by name: Typer >= 0.26 vendors Click privately,
+    so `click.core.ParameterSource` is not importable on every version.
     """
 
-    ctx = click.get_current_context(silent=True)
     if ctx is None:
         return value
     source = ctx.get_parameter_source(param)
-    if source in (None, ParameterSource.DEFAULT, ParameterSource.DEFAULT_MAP):
+    if source is None or source.name in ("DEFAULT", "DEFAULT_MAP"):
         return None
     return value
 
@@ -114,8 +114,8 @@ def _settings_from_args(
     return OndaSettings(**overrides)  # type: ignore[arg-type]
 
 
-def _client(name: str) -> IPCClient:
-    settings = _settings_from_args(name=_from_cli("name", name))
+def _client(name: str, ctx: typer.Context | None = None) -> IPCClient:
+    settings = _settings_from_args(name=_from_cli(ctx, "name", name))
     return IPCClient(settings.ipc_socket_path)
 
 
@@ -128,6 +128,7 @@ def _print_json(data: object) -> None:
 
 @app.command(help="Start the Onda node daemon (libp2p host + IPC).")
 def start(
+    ctx: typer.Context,
     name: Annotated[str, typer.Option("--name", help="Human-friendly node name.")] = "default",
     port: Annotated[int, typer.Option("--port", help="TCP port for libp2p.")] = 9001,
     host: Annotated[str, typer.Option("--host", help="Bind address.")] = "0.0.0.0",
@@ -176,19 +177,19 @@ def start(
 ) -> None:
     # Only options given on the command line override ONDA_* (issue #11).
     settings = _settings_from_args(
-        name=_from_cli("name", name),
-        port=_from_cli("port", port),
-        host=_from_cli("host", host),
+        name=_from_cli(ctx, "name", name),
+        port=_from_cli(ctx, "port", port),
+        host=_from_cli(ctx, "host", host),
         bootstrap=bootstrap,
-        enable_mdns=None if _from_cli("no_mdns", no_mdns) is None else not no_mdns,
-        enable_encryption=_from_cli("encrypt", encrypt),
+        enable_mdns=None if _from_cli(ctx, "no_mdns", no_mdns) is None else not no_mdns,
+        enable_encryption=_from_cli(ctx, "encrypt", encrypt),
         llm_backend=llm_backend,
         ollama_model=ollama_model,
-        transport_mode=_from_cli("transport_mode", transport_mode),
-        enable_bluetooth=_from_cli("enable_bluetooth", enable_bluetooth),
-        enable_wifi_direct=_from_cli("enable_wifi_direct", enable_wifi_direct),
-        enable_proximity=_from_cli("enable_proximity", enable_proximity),
-        log_level=_from_cli("log_level", log_level),
+        transport_mode=_from_cli(ctx, "transport_mode", transport_mode),
+        enable_bluetooth=_from_cli(ctx, "enable_bluetooth", enable_bluetooth),
+        enable_wifi_direct=_from_cli(ctx, "enable_wifi_direct", enable_wifi_direct),
+        enable_proximity=_from_cli(ctx, "enable_proximity", enable_proximity),
+        log_level=_from_cli(ctx, "log_level", log_level),
     )
     configure_logging(level=settings.log_level)
     node = Node(settings)
@@ -214,6 +215,7 @@ def start(
 
 @app.command(help="Send a task (prompt) to peers via the running daemon.")
 def ask(
+    ctx: typer.Context,
     prompt: Annotated[str, typer.Argument(help="Natural-language task.")],
     name: Annotated[str, typer.Option("--name", help="Which daemon to use.")] = "default",
     to: Annotated[
@@ -230,7 +232,7 @@ def ask(
     ] = 600.0,
 ) -> None:
     try:
-        result = _client(name).call(
+        result = _client(name, ctx).call(
             "ask",
             {"prompt": prompt, "max_tokens": max_tokens, "to": to},
             timeout=timeout,
@@ -256,12 +258,13 @@ def ask(
 
 @app.command(help="Add a fragment of knowledge to the local node's memory.")
 def remember(
+    ctx: typer.Context,
     content: Annotated[str, typer.Argument(help="Text fragment to remember.")],
     name: Annotated[str, typer.Option("--name", help="Which daemon to use.")] = "default",
     tags: Annotated[str, typer.Option("--tags")] = "",
 ) -> None:
     try:
-        result = _client(name).call("remember", {"content": content, "tags": tags})
+        result = _client(name, ctx).call("remember", {"content": content, "tags": tags})
     except IPCError as exc:
         typer.echo(f"error: {exc.code}: {exc.message}", err=True)
         raise typer.Exit(code=2) from exc
@@ -270,10 +273,11 @@ def remember(
 
 @app.command(help="List peers known to the running daemon.")
 def peers(
+    ctx: typer.Context,
     name: Annotated[str, typer.Option("--name", help="Which daemon to use.")] = "default",
 ) -> None:
     try:
-        result = _client(name).call("peers")
+        result = _client(name, ctx).call("peers")
     except IPCError as exc:
         typer.echo(f"error: {exc.code}: {exc.message}", err=True)
         raise typer.Exit(code=2) from exc
@@ -282,10 +286,11 @@ def peers(
 
 @app.command(help="List recent inbound tasks the daemon has answered.")
 def recv(
+    ctx: typer.Context,
     name: Annotated[str, typer.Option("--name", help="Which daemon to use.")] = "default",
 ) -> None:
     try:
-        result = _client(name).call("recv")
+        result = _client(name, ctx).call("recv")
     except IPCError as exc:
         typer.echo(f"error: {exc.code}: {exc.message}", err=True)
         raise typer.Exit(code=2) from exc
@@ -294,10 +299,11 @@ def recv(
 
 @app.command(help="Show the daemon's identity and listen addresses.")
 def info(
+    ctx: typer.Context,
     name: Annotated[str, typer.Option("--name", help="Which daemon to use.")] = "default",
 ) -> None:
     try:
-        result = _client(name).call("info")
+        result = _client(name, ctx).call("info")
     except IPCError as exc:
         typer.echo(f"error: {exc.code}: {exc.message}", err=True)
         raise typer.Exit(code=2) from exc
@@ -306,9 +312,10 @@ def info(
 
 @app.command(help="Generate a fresh DID identity in ~/.onda/<name>/ without starting a daemon.")
 def init(
+    ctx: typer.Context,
     name: Annotated[str, typer.Option("--name", help="Node name.")] = "default",
 ) -> None:
-    settings = _settings_from_args(name=_from_cli("name", name))
+    settings = _settings_from_args(name=_from_cli(ctx, "name", name))
     settings.ensure_dirs()
     if settings.identity_path.exists():
         typer.echo(f"identity already exists at {settings.identity_path}", err=True)
