@@ -1,6 +1,13 @@
 # Continuous integration: the same checks every PR must pass locally
 # (`make test-no-llm`, `make lint`, `make typecheck`), on the two Python
 # versions v0.3 supports. No Ollama: test-no-llm uses the echo backend.
+#
+# Two dependency sets:
+#   latest      newest versions allowed by pyproject.toml, to catch upstream
+#               breakage early (e.g. typer 0.29 no longer installing click);
+#   deb-pinned  the versions the .deb ships (packaging/deb/constraints.txt),
+#               so CI tests what we ship.
+# Actions are pinned to full commit SHAs; Dependabot keeps them current.
 name: CI
 
 on:
@@ -18,21 +25,24 @@ concurrency:
 
 jobs:
   checks:
-    name: Python ${{ matrix.python-version }}
+    name: Python ${{ matrix.python-version }} (${{ matrix.deps }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         python-version: ["3.12", "3.13"]
+        deps: [latest, deb-pinned]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
-          cache-dependency-path: pyproject.toml
+          cache-dependency-path: |
+            pyproject.toml
+            packaging/deb/constraints.txt
 
       # fastecdsa (a py-libp2p dependency) builds against GMP when no wheel
       # matches; same requirement as packaging/deb/build.sh.
@@ -40,11 +50,18 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgmp-dev
 
       # Same venv layout as `make install`, so the Makefile targets work as-is.
-      - name: Install
+      - name: Install (${{ matrix.deps }})
+        env:
+          DEPS: ${{ matrix.deps }}
         run: |
           python -m venv .venv
           .venv/bin/pip install --upgrade pip wheel
-          .venv/bin/pip install -e ".[dev]"
+          if [ "$DEPS" = deb-pinned ]; then
+            .venv/bin/pip install -e ".[dev]" -c packaging/deb/constraints.txt
+          else
+            .venv/bin/pip install -e ".[dev]"
+          fi
+          .venv/bin/pip freeze --exclude-editable | grep -iE '^(libp2p|typer|click|pydantic|pydantic-settings|httpx|trio)==' || true
 
       - name: Tests (make test-no-llm)
         run: make test-no-llm
