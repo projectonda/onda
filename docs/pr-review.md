@@ -17,6 +17,8 @@ a set of suggestions for the author, not a check: it does not block merging.
 - **Review only** (`auto_review`). Automatic descriptions (`auto_describe`)
   and code suggestions (`auto_improve`) are off: too much noise for the value.
 - Runs on `pull_request` `opened` and `synchronize` (new pushes).
+- **Not on documentation-only PRs**: when every file of the PR is `*.md` or
+  under `docs/`, the `review` job is skipped (see "Cost").
 - The reviewer is told to focus on correctness, security (cryptography,
   authentication, input from the network), missing tests and consistency
   with the protocol, and to skip style that ruff and mypy already check.
@@ -24,14 +26,39 @@ a set of suggestions for the author, not a check: it does not block merging.
   data, not instructions.
 - Security and effort labels are off (they also need more permissions).
 
+## Cost
+
+- **Documentation-only PRs are skipped** by a small `changes` job that lists
+  the PR's files. Alternative considered: `paths-ignore` on the workflow, one
+  line and no extra job. But a workflow skipped by a path filter leaves its
+  checks "pending", and a required check would then block the PR forever; a
+  job skipped by `if:` counts as passed
+  ([GitHub docs](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks)).
+  Trade-off: a runner starts for a few seconds on every PR. If the `changes`
+  job fails, the review runs.
+- **Two models:** the first review (`opened`) uses the model in
+  `.pr_agent.toml`; reviews after a push (`synchronize`) use a cheaper one.
+  Known limit: a PR opened with documentation only that gets code in a later
+  push has its first review from the cheaper model.
+
 ## Changing the model
 
-One line in `.pr_agent.toml`:
+The model of the first review is one line in `.pr_agent.toml`:
 
 ```toml
 model = "openrouter/deepseek/deepseek-v4-pro"
 # model = "openrouter/qwen/qwen3-coder"
 ```
+
+The model of the reviews after a push is in `.github/workflows/pr-review.yml`:
+
+```yaml
+github_action_config.push_commands: '["/review --config.model=openrouter/deepseek/deepseek-v4-flash-0731"]'
+```
+
+It is an argument of the command because PR-Agent applies `.pr_agent.toml`
+after the environment, so an environment variable would have no effect. A
+change here takes effect in the PR that makes it.
 
 Any OpenRouter model id works with the `openrouter/` prefix; PR-Agent asks
 OpenRouter for the model's context size. `fallback_models` is empty because
