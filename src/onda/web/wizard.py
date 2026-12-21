@@ -244,6 +244,9 @@ class WizardService:
         self._resolve = resolve
         self._backend_factory = backend_factory
         self._clock = clock
+        # Serializes every change + save of wizard.json (two tabs, a double
+        # click): saves run in worker threads and share the same temp file.
+        self._config_lock = anyio.Lock()
 
     @property
     def settings(self) -> OndaSettings:
@@ -398,18 +401,20 @@ class WizardService:
             )
         except WizardConfigError as exc:
             raise WizardError("bad_value", str(exc)) from None
-        self.config = WizardConfig(
-            llm=values, llm_tested_at=None, completed_at=self.config.completed_at
-        )
-        await self._save()
+        async with self._config_lock:
+            self.config = WizardConfig(
+                llm=values, llm_tested_at=None, completed_at=self.config.completed_at
+            )
+            await self._save()
+            self._on_settings(self.settings)
         log.info("wizard.llm_selected", backend=backend, model=model)
-        self._on_settings(self.settings)
         return self.llm_state()
 
     async def test(self, lang: Any = "en") -> dict[str, Any]:
         """Ask the effective engine one short question; time it."""
 
         prompt = TEST_PROMPT.get(lang if isinstance(lang, str) else "", TEST_PROMPT["en"])
+        tested_llm = dict(self.config.llm)
         backend = self._backend_factory(
             self.settings, confirmations=self.profile.confirmed_llm_hosts
         )
@@ -424,13 +429,16 @@ class WizardService:
             log.info("wizard.llm_test_failed", error=type(exc).__name__)
             return {"ok": False, "error": "llm_error", "detail": type(exc).__name__}
         seconds = round(self._clock() - started, 2)
-        if self.config.llm:
-            self.config.llm_tested_at = _now()
-            await self._save()
+        async with self._config_lock:
+            # Mark the choice as tested only if it did not change meanwhile.
+            if self.config.llm and self.config.llm == tested_llm:
+                self.config.llm_tested_at = _now()
+                await self._save()
         return {"ok": True, "seconds": seconds, "answer": answer[:TEST_ANSWER_MAX_CHARS]}
 
     async def _save(self) -> None:
         # fsync + rename: off the event loop, like the guard's DNS lookups.
+        # Callers hold _config_lock.
         config = self.config
         await anyio.to_thread.run_sync(lambda: wizard_config.save(self.path, config))
 
@@ -439,10 +447,11 @@ class WizardService:
             raise WizardError("interview_incomplete")
         if not self.config.llm:
             raise WizardError("llm_not_selected")
-        if self.config.completed_at is None:
-            self.config.completed_at = _now()
-            await self._save()
-            log.info("wizard.completed")
+        async with self._config_lock:
+            if self.config.completed_at is None:
+                self.config.completed_at = _now()
+                await self._save()
+                log.info("wizard.completed")
         return self.status()
 
 

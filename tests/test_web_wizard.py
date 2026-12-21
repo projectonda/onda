@@ -761,3 +761,40 @@ async def test_unresolvable_name_is_public_not_an_error(
     assert (r["tier"], r["status"], r["reason"]) == ("public", "blocked", "remote_disabled")
     mdns = await svc.check("openai_compat", "http://box.local:8080/v1", "it")
     assert (mdns["tier"], mdns["status"]) == ("lan", "needs_confirmation")
+
+
+@pytest.mark.trio
+async def test_concurrent_selects_leave_a_consistent_file(
+    tmp_path: Path, profile: ProfileStore
+) -> None:
+    import trio
+
+    seen: list[OndaSettings] = []
+    svc = make_service(plain_settings(tmp_path), profile, seen=seen)
+    models = [f"m{i}" for i in range(8)]
+    async with trio.open_nursery() as nursery:
+        for m in models:
+            nursery.start_soon(svc.select, "ollama", "http://127.0.0.1:11434", m)
+    on_disk = wizard_config.load(svc.path)
+    assert on_disk == svc.config  # the file matches the last change in memory
+    assert on_disk.llm["ollama_model"] in models
+    assert seen[-1].ollama_model == on_disk.llm["ollama_model"]  # node got the final one
+    assert not svc.path.with_name(svc.path.name + ".tmp").exists()
+
+
+@pytest.mark.trio
+async def test_a_test_result_does_not_mark_a_newer_choice(
+    tmp_path: Path, profile: ProfileStore
+) -> None:
+    svc = make_service(plain_settings(tmp_path), profile)
+    await svc.select("ollama", "http://127.0.0.1:11434", "a")
+
+    class SlowSwitch(LLMBackend):
+        async def complete(self, *, system: str, user: str, max_tokens: int) -> str:
+            await svc.select("ollama", "http://127.0.0.1:11434", "b")  # changed mid-test
+            return "ok"
+
+    svc._backend_factory = lambda _s, **_kw: SlowSwitch()
+    r = await svc.test("en")
+    assert r["ok"] is True
+    assert svc.status()["llm_tested"] is False  # "b" was never tested
