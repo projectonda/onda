@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import trio
 
+from . import wizard_config
 from .config import OndaSettings
 from .identity import Identity
 from .interview import Interview, InterviewError
@@ -69,8 +70,15 @@ class HandledTask:
 
 class Node:
     def __init__(self, settings: OndaSettings) -> None:
-        self.settings = settings
+        # v0.3 (D5): `base_settings` is what CLI + environment set; the web
+        # wizard's choices (<node_dir>/wizard.json) fill only the fields they
+        # left alone. No wizard.json (every v0.2 node) = the same object.
+        self.base_settings = settings
         settings.ensure_dirs()
+        settings = wizard_config.apply(
+            settings, wizard_config.load(wizard_config.config_path(settings))
+        )
+        self.settings = settings
 
         self.identity = Identity.load_or_create(
             name=settings.name, path=settings.identity_path
@@ -405,7 +413,27 @@ class Node:
             raise RuntimeError(
                 f"web_enabled=true needs the web extra: pip install 'onda[web]' ({exc})"
             ) from exc
-        return WebUI(self.settings)
+        from .web.wizard import WizardService
+
+        wizard = WizardService(
+            self.base_settings,
+            profile=self.profile,
+            interview=self.interview,
+            on_settings=self._apply_wizard_settings,
+        )
+        return WebUI(self.settings, wizard=wizard)
+
+    def _apply_wizard_settings(self, settings: OndaSettings) -> None:
+        """The wizard changed the LLM choice: swap the backend, no restart."""
+
+        # No preflight here: the wizard has just run the endpoint guard for this
+        # URL (in a worker thread), and the guard runs again before every
+        # request. A preflight would resolve DNS on the event loop and could
+        # fail after the swap, leaving the page with an error for a change
+        # that did happen.
+        self.settings = settings
+        self.llm = make_backend(settings, confirmations=self.profile.confirmed_llm_hosts)
+        log.info("llm.backend_changed", backend=settings.llm_backend)
 
     def _require_web(self) -> WebUI:
         if self.web is None:
