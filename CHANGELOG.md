@@ -16,6 +16,12 @@ entry that talks about removing existing behavior should be very rare.
   CPU inference of 7B models takes ~2 min per answer; 60 s made the requester
   give up before the responder finished. To be revisited in v0.4 with
   asynchronous replies.
+* **.deb pins: cryptography 48.0.0 → 51.0.1 with pyopenssl 26.2.0 → 26.5.1**
+  (`packaging/deb/constraints.txt`): pyopenssl 26.5.1 requires
+  cryptography ≥ 49, so the two move together (replaces Dependabot #24).
+  Dependabot now groups them, and ignores fastecdsa and zeroconf bumps that
+  libp2p 0.6.0 cannot accept (`==2.3.2`, `<0.148`) until libp2p is upgraded
+  (closes the impossible #26 and #27).
 
 ### Added
 
