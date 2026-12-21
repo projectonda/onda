@@ -25,4 +25,6 @@ dist/
 .vscode/
 
 # Claude Code per-project state (settings.local.json, etc.). User-specific.
-.claude/
+# Exception: .claude/settings.json is shared (cloud-session setup hook).
+.claude/*
+!.claude/settings.json
