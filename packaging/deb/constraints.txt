@@ -30,7 +30,7 @@ hypercorn==0.18.0
 hyperframe==6.1.0
 idna==3.13
 ifaddr==0.2.0
-importlib-metadata==9.0.0
+importlib-metadata==10.2.0
 libp2p==0.6.0
 lru-dict==1.4.1
 markdown-it-py==4.2.0
