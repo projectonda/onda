@@ -12,14 +12,26 @@ own node (`did:key` identity, Ed25519 signatures, optional X25519 NaCl box,
 py-libp2p, local SQLite memory, a local LLM). No central servers. The
 reference implementation favours readability; comments explain *why*.
 
-v0.3 goal: a non-developer installs "Onda OS" on an Intel N150 mini PC, sets
-it up from the phone and chats with their assistant at home and away. No
-proprietary component between phone and box.
+v0.3 goal (direction decided in December 2026): whoever already has Ollama
+installs Onda with a single command (Mac and Linux) and finds it useful from
+the start: a local AI that knows its owner and keeps track of how their
+projects are going, usable from the phone on the LAN, with an identity ready
+for the network. The .deb stays, for Debian/Ubuntu and mini PCs.
 
-Milestones: M0 spike (done), M1 .deb + systemd (merged, **not yet verified
-on hardware**, issue #13), M2 local LLM guard + memory provenance +
-interview + web access + wizard (done: #16, #28, #36), M3 web UI chat +
-pairing, M4 remote access through a relay, M5 ISO image.
+Milestones, in order:
+
+1. M0 spike (done), M1 .deb + systemd (merged, **not yet verified on
+   hardware**, issue #13), M2 local LLM guard + memory provenance +
+   interview + web access + wizard (done: #16, #28, #36).
+2. One-command installer on top of Ollama.
+3. M3 chat and memory organised by project.
+4. M3b first explorer (web only).
+5. M4 remote access through a relay.
+
+M5 (ISO image) is **PARKED**.
+
+Out of scope for v0.3 (they come in v0.4): questions to other nodes,
+sharing, the map of competences, cloud models.
 
 Design records: `docs/v0.3-spike.md`, `docs/v0.3-m2.md`,
 `docs/v0.3-m2-web.md`, `docs/packaging.md`, `docs/pr-review.md`.
@@ -157,13 +169,51 @@ systemd unit, major dependency updates. The paths are in
 
 (c) **Plan: one-command installer on top of Ollama.** Write the plan, then
     stop for Leonardo's decisions. Requirements:
-    > TO BE FILLED IN BY LEONARDO: the requirements given in chat were not
-    > available to the session that wrote this file.
+    - A single command leads to a working node: it detects Ollama and the
+      models already downloaded, creates identity and configuration, starts
+      the node and opens the web UI.
+    - On the Mac no sudo: everything in user space.
+    - Documented uninstall that does not touch the memory unless asked to.
+    - **PASS:** on a Mac with Ollama installed and on a clean Debian, from
+      the command to the first answer in chat in less than 5 minutes (model
+      already downloaded).
 
-(d) **Plan: M3 with memory per project.** Write the plan, then stop for
+(d) **Plan: M3, chat and memory by project.** Write the plan, then stop for
     Leonardo's decisions. Requirements:
-    > TO BE FILLED IN BY LEONARDO: the requirements given in chat were not
-    > available to the session that wrote this file.
+    - Chat from the web UI (also from a phone on the LAN), with streaming.
+    - Memory organised by project: name, description, status, entries.
+      Entries without a project exist too (profile, preferences).
+    - Every entry has a provenance type in addition to the `source` column:
+      `web` (with the URL), `tried` (tried by the owner, with the outcome:
+      works / does not work / partial), `stated` (said or corrected by the
+      owner), `decision` (a decision on a project).
+    - After every conversation, candidate entries are extracted and assigned
+      to the right project; the owner's corrections become `stated` entries.
+    - Pages "Cosa so di te" (what I know about you) and "I tuoi progetti"
+      (your projects): view, edit, delete, with provenance. A deleted entry
+      never comes back into the prompt.
+    - The interview profile enters only the prompt of the owner's chat, never
+      the one used for peers.
+    - Schema ready for v0.4 without implementing it: every entry will later
+      have `topic` and `visibility` (private by default).
+    - Migration through `PRAGMA user_version`.
+    - **PASS:** after 5 test conversations on 2 projects, a vague question
+      ("a che punto siamo con quella cosa del timecode?", i.e. "where are we
+      with that timecode thing?") is linked to the right project; a
+      correction becomes a `stated` entry; a deleted entry does not reappear
+      in the prompt; tests for extraction, assignment, use and deletion.
+
+(e) **M3b, first explorer** (after M3). Requirements:
+    - Tied to a project: "keep searching" on a question. Web only, on the
+      owner's node, with a configurable, privacy-respecting search engine
+      (self-hosted SearXNG as an option, no mandatory service). It stops
+      when the node is off and resumes when it is back on.
+    - Saves its findings as `web` entries in the project; notifies only when
+      there is something new and relevant. Configurable limits on frequency
+      and number of explorers; pause and deletion from the UI.
+    - **PASS:** it finds and reports a new page published after the explorer
+      was created (test with a fake server); no notification when there is
+      nothing new; it resumes after a restart.
 
 Open items outside this list: verify M1 and the web UI on the N150 with a
 real phone (#13: `http://<box-ip>:7466`, argon2id time, a real model's test
