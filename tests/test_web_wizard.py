@@ -470,17 +470,17 @@ async def test_llm_test_failure_is_a_result(tmp_path: Path, profile: ProfileStor
 async def test_complete_needs_interview_and_engine(tmp_path: Path, profile: ProfileStore) -> None:
     svc = make_service(plain_settings(tmp_path), profile)
     with pytest.raises(WizardError) as ei:
-        svc.complete()
+        await svc.complete()
     assert ei.value.code == "interview_incomplete"
     answer_all(svc)
     with pytest.raises(WizardError) as ei:
-        svc.complete()
+        await svc.complete()
     assert ei.value.code == "llm_not_selected"
     await svc.select("ollama", "http://127.0.0.1:11434", "qwen2.5:3b")
-    status = svc.complete()
+    status = await svc.complete()
     assert status["completed"] is True
     first = status["completed_at"]
-    assert svc.complete()["completed_at"] == first  # idempotent
+    assert (await svc.complete())["completed_at"] == first  # idempotent
 
 
 def test_interview_through_the_service(tmp_path: Path, profile: ProfileStore) -> None:

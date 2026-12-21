@@ -401,7 +401,7 @@ class WizardService:
         self.config = WizardConfig(
             llm=values, llm_tested_at=None, completed_at=self.config.completed_at
         )
-        wizard_config.save(self.path, self.config)
+        await self._save()
         log.info("wizard.llm_selected", backend=backend, model=model)
         self._on_settings(self.settings)
         return self.llm_state()
@@ -426,17 +426,22 @@ class WizardService:
         seconds = round(self._clock() - started, 2)
         if self.config.llm:
             self.config.llm_tested_at = _now()
-            wizard_config.save(self.path, self.config)
+            await self._save()
         return {"ok": True, "seconds": seconds, "answer": answer[:TEST_ANSWER_MAX_CHARS]}
 
-    def complete(self) -> dict[str, Any]:
+    async def _save(self) -> None:
+        # fsync + rename: off the event loop, like the guard's DNS lookups.
+        config = self.config
+        await anyio.to_thread.run_sync(lambda: wizard_config.save(self.path, config))
+
+    async def complete(self) -> dict[str, Any]:
         if self.interview.next() is not None:
             raise WizardError("interview_incomplete")
         if not self.config.llm:
             raise WizardError("llm_not_selected")
         if self.config.completed_at is None:
             self.config.completed_at = _now()
-            wizard_config.save(self.path, self.config)
+            await self._save()
             log.info("wizard.completed")
         return self.status()
 

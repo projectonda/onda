@@ -357,7 +357,7 @@ def build_app(ctx: WebContext, *, allowed_hosts: frozenset[str] = frozenset()) -
         return w.status()
 
     async def wizard_complete(w: WizardService, _r: Request) -> Any:
-        return w.complete()
+        return await w.complete()
 
     async def hardware(w: WizardService, _r: Request) -> Any:
         return w.hardware()
