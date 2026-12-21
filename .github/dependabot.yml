@@ -5,6 +5,12 @@
 # - pip in /packaging/deb: the exact versions the .deb ships
 #   (constraints.txt). Each bump is tested by the CI "deb-pinned" jobs.
 #   pyproject.toml lower bounds are not tracked here.
+#   Ignored while the .deb ships libp2p 0.6.0, which pins them (a bump can
+#   never install; drop the rule when libp2p is upgraded):
+#     fastecdsa  libp2p 0.6.0 requires ==2.3.2
+#     zeroconf   libp2p 0.6.0 requires >=0.147,<0.148
+#   Grouped: cryptography and pyopenssl move together (pyopenssl pins a
+#   cryptography range, so bumping one alone fails to resolve).
 # - docker in /.github/actions/pr-agent: the PR-Agent image used by the PR
 #   review workflow, pinned by tag and digest (Dependabot does not update
 #   `docker://` references inside workflows, hence the Dockerfile).
@@ -19,6 +25,17 @@ updates:
     directory: "/packaging/deb"
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: "fastecdsa"
+        versions: [">2.3.2"]
+      - dependency-name: "zeroconf"
+        versions: [">=0.148"]
+    groups:
+      crypto:
+        patterns:
+          - "cryptography"
+          - "pyopenssl"
+          - "pyOpenSSL"
 
   - package-ecosystem: docker
     directory: "/.github/actions/pr-agent"
