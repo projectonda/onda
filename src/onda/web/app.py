@@ -9,6 +9,24 @@ JSON API only in this step; the wizard pages arrive with the next PR.
   GET  /api/session   200 if logged in, 401 otherwise
   POST /api/password  {current_password, new_password} (logged in)
 
+Wizard (part 2; logged in, only when the node passes a WizardService):
+
+  GET  /api/wizard              step status
+  POST /api/wizard/complete
+  GET  /api/hardware            RAM and CPU
+  GET  /api/interview           interview state (next question)
+  POST /api/interview/answer    {question_id, value}
+  GET  /api/llm                 effective / saved / locked LLM settings
+  GET  /api/llm/detect          local servers on the loopback defaults
+  POST /api/llm/check           {backend, url, lang}
+  POST /api/llm/confirm         {backend, url, lang, accept: true}
+  POST /api/llm/models          {backend, url}
+  POST /api/llm/select          {backend, url, model}
+  POST /api/llm/test            {lang}
+
+Pages: GET / (the single page) and GET /static/<file> for a fixed list of
+files shipped in the package (no directory serving, no external resource).
+
 Every response carries strict security headers. Requests are refused when
 the Host header is not an IP literal, localhost or *.local (or a name in
 `web_allowed_hosts`): this blocks DNS rebinding, where a web page on
@@ -25,6 +43,7 @@ import math
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from importlib import resources
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -41,6 +60,7 @@ from .auth import (
     PasswordRejected,
     SetupError,
 )
+from .wizard import WizardError, WizardService
 
 SESSION_COOKIE = "onda_session"
 MAX_BODY_BYTES = 16 * 1024
@@ -189,6 +209,21 @@ class WebContext:
     session_ttl_s: float
     session_idle_s: float
     clock: Callable[[], float] = time.time
+    wizard: WizardService | None = None  # v0.3 part 2: None = wizard routes answer 503
+
+
+# Static files: a fixed list, read from the package at startup.
+STATIC_FILES: dict[str, str] = {
+    "index.html": "text/html; charset=utf-8",
+    "app.js": "text/javascript; charset=utf-8",
+    "app.css": "text/css; charset=utf-8",
+    "i18n.json": "application/json",
+}
+
+
+def load_static() -> dict[str, bytes]:
+    root = resources.files("onda.web") / "static"
+    return {name: (root / name).read_bytes() for name in STATIC_FILES}
 
 
 Handler = Callable[[Request], Awaitable[Response]]
@@ -298,7 +333,105 @@ def build_app(ctx: WebContext, *, allowed_hosts: frozenset[str] = frozenset()) -
             return _error(400, "password_rejected", reason=exc.code)
         return with_session(JSONResponse({"ok": True}), request)
 
+    # ---- Wizard (part 2) ----------------------------------------------------
+
+    WizardHandler = Callable[[WizardService, Request], Awaitable[Any]]
+
+    def wizard_endpoint(fn: WizardHandler) -> Handler:
+        async def wrapped(request: Request) -> Response:
+            if not logged_in(request):
+                return _error(401, "not_logged_in")
+            if ctx.wizard is None:
+                return _error(503, "wizard_unavailable")
+            try:
+                result = await fn(ctx.wizard, request)
+            except _BadRequest as exc:
+                return _error(exc.status, exc.code)
+            except WizardError as exc:
+                return _error(400, exc.code, message=str(exc), **exc.extra)
+            return JSONResponse(result)
+
+        return wrapped
+
+    async def wizard_status(w: WizardService, _r: Request) -> Any:
+        return w.status()
+
+    async def wizard_complete(w: WizardService, _r: Request) -> Any:
+        return w.complete()
+
+    async def hardware(w: WizardService, _r: Request) -> Any:
+        return w.hardware()
+
+    async def interview_state(w: WizardService, _r: Request) -> Any:
+        return w.interview_state()
+
+    async def interview_answer(w: WizardService, r: Request) -> Any:
+        data = await _read_json(r)
+        return w.answer(data.get("question_id"), data.get("value"))
+
+    async def llm_state(w: WizardService, _r: Request) -> Any:
+        return w.llm_state()
+
+    async def llm_detect(w: WizardService, _r: Request) -> Any:
+        return {"servers": await w.detect()}
+
+    async def llm_check(w: WizardService, r: Request) -> Any:
+        data = await _read_json(r)
+        return await w.check(data.get("backend"), data.get("url"), data.get("lang"))
+
+    async def llm_confirm(w: WizardService, r: Request) -> Any:
+        data = await _read_json(r)
+        return await w.confirm(
+            data.get("backend"), data.get("url"), data.get("lang"), data.get("accept")
+        )
+
+    async def llm_models(w: WizardService, r: Request) -> Any:
+        data = await _read_json(r)
+        return await w.models(data.get("backend"), data.get("url"))
+
+    async def llm_select(w: WizardService, r: Request) -> Any:
+        data = await _read_json(r)
+        return await w.select(data.get("backend"), data.get("url"), data.get("model"))
+
+    async def llm_test(w: WizardService, r: Request) -> Any:
+        data = await _read_json(r)
+        return await w.test(data.get("lang"))
+
+    # ---- Pages ----------------------------------------------------------------
+
+    static = load_static()
+
+    def static_response(name: str) -> Response:
+        return Response(
+            static[name],
+            media_type=STATIC_FILES[name],
+            headers={"cache-control": "no-cache"},
+        )
+
+    async def index(_request: Request) -> Response:
+        return static_response("index.html")
+
+    async def static_file(request: Request) -> Response:
+        name = request.path_params["name"]
+        if name not in static or name == "index.html":
+            return _error(404, "not_found")
+        return static_response(name)
+
     routes = [
+        Route("/", index, methods=["GET"]),
+        Route("/static/{name}", static_file, methods=["GET"]),
+        Route("/api/wizard", wizard_endpoint(wizard_status), methods=["GET"]),
+        Route("/api/wizard/complete", wizard_endpoint(wizard_complete), methods=["POST"]),
+        Route("/api/hardware", wizard_endpoint(hardware), methods=["GET"]),
+        Route("/api/interview", wizard_endpoint(interview_state), methods=["GET"]),
+        Route("/api/interview/answer", wizard_endpoint(interview_answer), methods=["POST"]),
+        Route("/api/llm", wizard_endpoint(llm_state), methods=["GET"]),
+        Route("/api/llm/detect", wizard_endpoint(llm_detect), methods=["GET"]),
+        Route("/api/llm/check", wizard_endpoint(llm_check), methods=["POST"]),
+        Route("/api/llm/confirm", wizard_endpoint(llm_confirm), methods=["POST"]),
+        Route("/api/llm/models", wizard_endpoint(llm_models), methods=["POST"]),
+        Route("/api/llm/select", wizard_endpoint(llm_select), methods=["POST"]),
+        Route("/api/llm/test", wizard_endpoint(llm_test), methods=["POST"]),
         Route("/api/status", json_endpoint(status), methods=["GET"]),
         Route("/api/setup", json_endpoint(setup), methods=["POST"]),
         Route("/api/login", json_endpoint(login), methods=["POST"]),
@@ -314,9 +447,11 @@ __all__ = [
     "MAX_BODY_BYTES",
     "SECURITY_HEADERS",
     "SESSION_COOKIE",
+    "STATIC_FILES",
     "SecurityMiddleware",
     "WebContext",
     "build_app",
+    "load_static",
     "host_allowed",
     "same_origin",
 ]

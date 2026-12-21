@@ -25,6 +25,17 @@ entry that talks about removing existing behavior should be very rare.
 
 ### Added
 
+* **First-boot wizard in the web UI** (v0.3 M2 web part 2,
+  `src/onda/web/wizard.py`, `src/onda/web/static/`, `src/onda/wizard_config.py`,
+  `docs/v0.3-m2-web.md`): from the phone, after the setup code and the
+  password: language, the 8-question interview, the AI engine (RAM/CPU shown;
+  Ollama and llama.cpp detected on loopback; another address only after the
+  owner confirms a warning, stored word for word; public addresses still need
+  `ONDA_ALLOW_REMOTE_LLM`), a timed test question and a summary. Pages in
+  Italian and English, no external resource. The engine choice is stored in
+  `<node_dir>/wizard.json` and applies only where CLI flags and `ONDA_*`
+  variables are silent (D5); the node swaps its LLM backend without a restart.
+  A node without `wizard.json` behaves as before.
 * **Web UI server and access control** (v0.3 M2 web part 1, `src/onda/web/`,
   `docs/v0.3-m2-web.md`): Starlette on hypercorn's trio worker inside the
   node's nursery, behind `ONDA_WEB_ENABLED` (off in the library, on in the

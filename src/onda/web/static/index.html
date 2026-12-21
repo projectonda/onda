@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Onda</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="bar">
+    <span class="brand">Onda</span>
+    <span class="bar-actions">
+      <select id="lang-switch" aria-label="Lingua / Language">
+        <option value="it">Italiano</option>
+        <option value="en">English</option>
+      </select>
+      <button type="button" id="logout" class="link" data-i18n="common.logout" hidden>Esci</button>
+    </span>
+  </header>
+
+  <main>
+    <p id="error" class="error" role="alert" hidden></p>
+
+    <section data-screen="loading">
+      <p data-i18n="common.wait">Un momento…</p>
+    </section>
+
+    <section data-screen="lang" hidden>
+      <h1 data-i18n="lang.title">Benvenuto in Onda</h1>
+      <p data-i18n="lang.intro"></p>
+      <div class="stack">
+        <button type="button" class="primary" data-lang="it">Italiano</button>
+        <button type="button" class="primary" data-lang="en">English</button>
+      </div>
+    </section>
+
+    <section data-screen="setup" hidden>
+      <h1 data-i18n="setup.title"></h1>
+      <p data-i18n="setup.intro"></p>
+      <form id="setup-form" class="stack">
+        <label><span data-i18n="setup.code"></span>
+          <input name="setup_code" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+        </label>
+        <small data-i18n="setup.code_help"></small>
+        <label><span data-i18n="setup.password"></span>
+          <input name="password" type="password" autocomplete="new-password" minlength="10" required>
+        </label>
+        <small data-i18n="setup.password_help"></small>
+        <label><span data-i18n="setup.password2"></span>
+          <input name="password2" type="password" autocomplete="new-password" minlength="10" required>
+        </label>
+        <button class="primary" data-i18n="setup.submit"></button>
+      </form>
+    </section>
+
+    <section data-screen="login" hidden>
+      <h1 data-i18n="login.title"></h1>
+      <form id="login-form" class="stack">
+        <label><span data-i18n="login.password"></span>
+          <input name="password" type="password" autocomplete="current-password" required>
+        </label>
+        <button class="primary" data-i18n="login.submit"></button>
+      </form>
+      <small data-i18n="login.forgot"></small>
+    </section>
+
+    <section data-screen="interview" hidden>
+      <h1 data-i18n="interview.title"></h1>
+      <p data-i18n="interview.intro"></p>
+      <p id="q-progress" class="muted"></p>
+      <form id="interview-form" class="stack">
+        <label><span id="q-prompt"></span>
+          <textarea id="q-text" name="value" rows="2"></textarea>
+          <select id="q-choice" name="choice" hidden></select>
+        </label>
+        <div class="row">
+          <button type="button" id="q-skip" data-i18n="common.skip" hidden></button>
+          <button class="primary" data-i18n="common.next"></button>
+        </div>
+      </form>
+    </section>
+
+    <section data-screen="llm" hidden>
+      <h1 data-i18n="llm.title"></h1>
+      <p data-i18n="llm.intro"></p>
+      <p id="hw" class="muted"></p>
+      <p id="llm-current" class="muted"></p>
+      <p id="llm-locked" class="note" hidden></p>
+      <button type="button" id="detect" data-i18n="llm.detect"></button>
+      <div id="servers" class="stack"></div>
+
+      <details id="custom">
+        <summary data-i18n="llm.custom"></summary>
+        <form id="custom-form" class="stack">
+          <label><span data-i18n="llm.backend"></span>
+            <select name="backend">
+              <option value="openai_compat" data-i18n="llm.server_openai_compat"></option>
+              <option value="ollama" data-i18n="llm.server_ollama"></option>
+            </select>
+          </label>
+          <label><span data-i18n="llm.url"></span>
+            <input name="url" type="url" inputmode="url" spellcheck="false" placeholder="http://192.168.1.10:8080/v1" required>
+          </label>
+          <button data-i18n="llm.check"></button>
+        </form>
+        <p id="tier" class="muted" hidden></p>
+        <p id="blocked" class="note" hidden></p>
+        <form id="confirm-form" class="stack warning" hidden>
+          <strong data-i18n="llm.confirm_title"></strong>
+          <p id="warning-text"></p>
+          <label class="check"><input type="checkbox" name="accept" required>
+            <span data-i18n="llm.confirm_check"></span></label>
+          <button class="primary" data-i18n="llm.confirm_submit"></button>
+        </form>
+      </details>
+
+      <form id="select-form" class="stack" hidden>
+        <p id="select-target" class="muted"></p>
+        <label><span id="model-label" data-i18n="llm.choose_model"></span>
+          <select id="model-select" name="model_choice" hidden></select>
+          <input id="model-input" name="model" spellcheck="false" hidden>
+        </label>
+        <button class="primary" data-i18n="llm.select"></button>
+      </form>
+    </section>
+
+    <section data-screen="test" hidden>
+      <h1 data-i18n="test.title"></h1>
+      <p data-i18n="test.intro"></p>
+      <small data-i18n="test.slow_hint"></small>
+      <div class="row">
+        <button type="button" id="test-run" class="primary" data-i18n="test.run"></button>
+      </div>
+      <p id="test-result" hidden></p>
+      <blockquote id="test-answer" hidden></blockquote>
+      <div class="row">
+        <button type="button" id="test-back" data-i18n="common.back"></button>
+        <button type="button" id="test-continue" data-i18n="test.continue"></button>
+      </div>
+    </section>
+
+    <section data-screen="summary" hidden>
+      <h1 data-i18n="summary.title"></h1>
+      <p data-i18n="summary.intro"></p>
+      <ul id="summary-list"></ul>
+      <div class="row">
+        <button type="button" id="summary-back" data-i18n="common.back"></button>
+        <button type="button" id="finish" class="primary" data-i18n="summary.finish"></button>
+      </div>
+    </section>
+
+    <section data-screen="home" hidden>
+      <h1 data-i18n="home.title"></h1>
+      <p id="home-intro"></p>
+      <p id="home-engine" class="muted"></p>
+      <button type="button" id="change-engine" data-i18n="home.change_engine"></button>
+    </section>
+  </main>
+</body>
+</html>
