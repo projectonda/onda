@@ -1,0 +1,33 @@
+# Sensitive zones (see CLAUDE.md, "Sensitive zones"). A pull request that
+# touches any of these paths is never auto-merged: the maintainer merges it.
+#
+# Note: the automated sessions push with the maintainer's own account, and
+# GitHub does not let an author approve their own pull request, so "require
+# review from code owners" is not enabled in branch protection; this file
+# documents the zones and is enforced by the merge rule in CLAUDE.md.
+
+# Cryptography, identity, signatures, envelopes and message format
+/src/onda/crypto.py                  @nanatofu
+/src/onda/identity.py                @nanatofu
+/src/onda/protocol.py                @nanatofu
+
+# Golden wire tests (the v0.2 format must not drift)
+/tests/golden/                       @nanatofu
+/tests/test_golden_envelopes.py      @nanatofu
+
+# Local-LLM guard and the engine wizard (where prompts and memory may go)
+/src/onda/llm_guard.py               @nanatofu
+/src/onda/llm.py                     @nanatofu
+/src/onda/wizard_config.py           @nanatofu
+
+# Web UI: authentication, sessions, the wizard and its pages
+/src/onda/web/                       @nanatofu
+
+# Automation, CI, Dependabot, this file
+/.github/                            @nanatofu
+/.claude/                            @nanatofu
+/CLAUDE.md                           @nanatofu
+/scripts/                            @nanatofu
+
+# Debian package and systemd unit
+/packaging/                          @nanatofu
