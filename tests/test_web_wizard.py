@@ -748,3 +748,16 @@ def test_warnings_exist_in_both_languages() -> None:
         for text in WARNINGS[tier].values():
             assert "{host}" in text
     assert warning_text("lan", "h", "de") == WARNINGS["lan"]["en"].format(host="h")
+
+
+@pytest.mark.trio
+async def test_unresolvable_name_is_public_not_an_error(
+    tmp_path: Path, profile: ProfileStore
+) -> None:
+    # classify_host treats a resolver failure (OSError) as "public"; malformed
+    # names (IDNA, empty labels) are refused earlier as bad_url.
+    svc = make_service(plain_settings(tmp_path), profile)
+    r = await svc.check("openai_compat", "http://typo-host.example:8080/v1", "it")
+    assert (r["tier"], r["status"], r["reason"]) == ("public", "blocked", "remote_disabled")
+    mdns = await svc.check("openai_compat", "http://box.local:8080/v1", "it")
+    assert (mdns["tier"], mdns["status"]) == ("lan", "needs_confirmation")
