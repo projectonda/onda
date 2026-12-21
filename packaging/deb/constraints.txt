@@ -14,7 +14,7 @@ base58==2.1.1
 blake3==1.0.12
 certifi==2026.4.22
 cffi==2.0.0
-charset-normalizer==3.4.7
+charset-normalizer==3.5.3
 click==8.3.3
 coincurve==21.0.0
 cryptography==51.0.1
