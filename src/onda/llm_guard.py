@@ -15,7 +15,10 @@ three tiers:
 A hostname is resolved and classified by the *least* local of its addresses
 (one public address makes the whole name public). An unresolvable name is
 treated as public, except `*.local`, which is LAN by definition (the system
-resolver may not speak mDNS). The check runs at startup (logged) and again
+resolver may not speak mDNS). A malformed host (empty or over-long labels,
+invalid IDNA, characters no host name has, anything the resolver rejects
+with something other than "not found") has no tier: it is refused, and no
+confirmation can allow it. The check runs at startup (logged) and again
 before every request.
 
 A confirmation records the tier the user saw the warning for. A host
@@ -31,12 +34,14 @@ docs/v0.3-m2.md discusses the alternatives.
 from __future__ import annotations
 
 import ipaddress
+import re
 import socket
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Literal
 
 import httpx
+import idna
 
 EndpointTier = Literal["loopback", "lan", "public"]
 _ORDER: dict[str, int] = {"loopback": 0, "lan": 1, "public": 2}
@@ -69,6 +74,16 @@ class LLMEndpointBlocked(Exception):
         self.reason = reason
 
 
+class LLMHostMalformed(LLMEndpointBlocked):
+    """The URL or its host is not valid: refused, no confirmation can allow it.
+
+    The tier is "public" (the strictest) only because callers log one.
+    """
+
+    def __init__(self, *, host: str) -> None:
+        super().__init__(host=host, tier="public", reason="malformed URL or host name")
+
+
 @dataclass(frozen=True)
 class EndpointDecision:
     host: str
@@ -82,8 +97,45 @@ def system_resolve(host: str) -> list[str]:
     return sorted({str(info[4][0]) for info in infos})
 
 
+# Resolver errors that say nothing against the name itself: it does not exist,
+# has no address, or no DNS server answered (box offline). Any other error
+# means the resolver rejected the name. EAI_NODATA is missing on some systems.
+_NOT_FOUND = {
+    getattr(socket, name)
+    for name in ("EAI_NONAME", "EAI_NODATA", "EAI_AGAIN")
+    if hasattr(socket, name)
+}
+
+# One ASCII label. Underscores are not valid in host names but are common on
+# LANs (Docker Compose, Windows machines) and resolvers accept them.
+_LABEL_RE = re.compile(r"[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?")
+
+
+def _ascii_host(host: str) -> str:
+    """The ASCII form of a host name, or LLMHostMalformed.
+
+    Uses the `idna` package on the whole name, as httpx does to connect, so
+    the name classified is the name contacted. Python's own codec, used by
+    `socket.getaddrinfo`, follows the older IDNA 2003, which maps some names
+    to a different one (`straße` -> `strasse`).
+    """
+
+    try:
+        name = host if host.isascii() else idna.encode(host).decode("ascii")
+        labels = name.split(".")
+        if len(name) > 253 or not all(_LABEL_RE.fullmatch(label) for label in labels):
+            raise LLMHostMalformed(host=host)
+        for label in labels:
+            if label.startswith("xn--"):
+                idna.decode(label)  # raises on invalid punycode
+    except UnicodeError:  # idna.IDNAError is a UnicodeError
+        raise LLMHostMalformed(host=host) from None
+    return name
+
+
 def _tier_of_ip(addr: str) -> EndpointTier:
-    ip = ipaddress.ip_address(addr.split("%", 1)[0])  # drop IPv6 zone id
+    # Drop the IPv6 zone id. IPv4 has none: "127.0.0.1%x" is not an address.
+    ip = ipaddress.ip_address(addr.split("%", 1)[0] if ":" in addr else addr)
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
     if ip.is_loopback:
@@ -102,8 +154,13 @@ def normalize_host(host: str) -> str:
 
 
 def classify_host(host: str, *, resolve: Resolver = system_resolve) -> EndpointTier:
-    """Tier of a host name or IP literal (see module docstring)."""
+    """Tier of a host name or IP literal (see module docstring).
 
+    Raises LLMHostMalformed when the host is not valid.
+    """
+
+    if host.strip().endswith(".."):  # normalize_host would hide the empty label
+        raise LLMHostMalformed(host=host)
     host = normalize_host(host)
     if not host:
         return "public"
@@ -111,13 +168,19 @@ def classify_host(host: str, *, resolve: Resolver = system_resolve) -> EndpointT
         return _tier_of_ip(host)
     except ValueError:
         pass  # not an IP literal
+    # Before the `localhost` and `.local` rules: "a..localhost" is not local.
+    host = _ascii_host(host)
     if host == "localhost" or host.endswith(".localhost"):
         return "loopback"  # RFC 6761: always the local machine
     is_mdns = host.endswith(".local")
     try:
         addrs = resolve(host)
-    except OSError:
+    except OSError as exc:
+        if isinstance(exc, socket.gaierror) and exc.errno not in _NOT_FOUND:
+            raise LLMHostMalformed(host=host) from exc
         addrs = []
+    except ValueError as exc:  # UnicodeError included: the name was not even looked up
+        raise LLMHostMalformed(host=host) from exc
     if not addrs:
         return "lan" if is_mdns else "public"
     tier = _least_local([_tier_of_ip(a) for a in addrs])
@@ -139,12 +202,17 @@ def check_llm_endpoint(
     the user confirmed it for.
     """
 
-    parsed = httpx.URL(url)
-    host = normalize_host(parsed.host)
+    try:
+        parsed = httpx.URL(url)
+        raw_host = parsed.host  # decodes punycode, so it can fail too
+    except (httpx.InvalidURL, UnicodeError):
+        # The URL is not echoed: it may carry credentials and this gets logged.
+        raise LLMHostMalformed(host="<malformed>") from None
+    host = normalize_host(raw_host)
     if parsed.scheme not in ("http", "https") or not host:
         raise LLMEndpointBlocked(host=host or url, tier="public", reason="not an http(s) URL")
 
-    tier = classify_host(host, resolve=resolve)
+    tier = classify_host(raw_host, resolve=resolve)
     if tier == "loopback":
         return EndpointDecision(host=host, tier=tier)
 
@@ -176,6 +244,7 @@ __all__ = [
     "EndpointDecision",
     "EndpointTier",
     "LLMEndpointBlocked",
+    "LLMHostMalformed",
     "Resolver",
     "check_llm_endpoint",
     "classify_host",

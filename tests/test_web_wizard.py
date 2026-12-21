@@ -798,3 +798,23 @@ async def test_a_test_result_does_not_mark_a_newer_choice(
     r = await svc.test("en")
     assert r["ok"] is True
     assert svc.status()["llm_tested"] is False  # "b" was never tested
+
+
+@pytest.mark.trio
+async def test_name_rejected_by_the_resolver_is_a_bad_url(
+    tmp_path: Path, profile: ProfileStore
+) -> None:
+    # Malformed names _parse does not catch: an error for the form, never a
+    # crash, and never "needs_confirmation" (there is nothing to confirm).
+    svc = make_service(plain_settings(tmp_path), profile)
+    url = "http://x!.local:8080/v1"
+    for call in (
+        svc.check("openai_compat", url, "it"),
+        svc.confirm("openai_compat", url, "it", True),
+        svc.models("openai_compat", url),
+        svc.select("openai_compat", url, "m"),
+    ):
+        with pytest.raises(WizardError) as ei:
+            await call
+        assert ei.value.code == "bad_url"
+    assert profile.confirmed_llm_hosts() == {}

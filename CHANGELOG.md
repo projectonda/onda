@@ -23,6 +23,14 @@ entry that talks about removing existing behavior should be very rare.
   libp2p 0.6.0 cannot accept (`==2.3.2`, `<0.148`) until libp2p is upgraded
   (closes the impossible #26 and #27).
 
+### Fixed
+
+* **LLM guard: malformed hosts are refused** (`src/onda/llm_guard.py`,
+  `docs/v0.3-m2.md`): a bad `ONDA_OPENAI_COMPAT_URL` such as `http://a..b/v1`
+  stopped the node at start, and names such as `a..localhost` or
+  `127.0.0.1%x` counted as loopback. Both are now blocked and logged. `idna`,
+  already installed by httpx, is now a declared dependency.
+
 ### Added
 
 * **First-boot wizard in the web UI** (v0.3 M2 web part 2,
