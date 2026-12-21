@@ -5,6 +5,9 @@
 # - pip in /packaging/deb: the exact versions the .deb ships
 #   (constraints.txt). Each bump is tested by the CI "deb-pinned" jobs.
 #   pyproject.toml lower bounds are not tracked here.
+# - docker in /.github/actions/pr-agent: the PR-Agent image used by the PR
+#   review workflow, pinned by tag and digest (Dependabot does not update
+#   `docker://` references inside workflows, hence the Dockerfile).
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -14,5 +17,10 @@ updates:
 
   - package-ecosystem: pip
     directory: "/packaging/deb"
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: docker
+    directory: "/.github/actions/pr-agent"
     schedule:
       interval: weekly

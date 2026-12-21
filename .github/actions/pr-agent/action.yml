@@ -1,0 +1,9 @@
+# Local wrapper around PR-Agent's release image (see Dockerfile for why the
+# image is pinned here rather than through the upstream action). Settings are
+# passed as environment variables by .github/workflows/pr-review.yml and read
+# from .pr_agent.toml on the default branch.
+name: PR-Agent (pinned)
+description: Automatic pull request review with PR-Agent, pinned image
+runs:
+  using: docker
+  image: Dockerfile

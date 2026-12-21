@@ -1,0 +1,52 @@
+# Automatic pull request review (PR-Agent, model through OpenRouter).
+#
+# - Review only: no automatic description, no code suggestions.
+# - Runs when a PR is opened and on every new push to it.
+# - Only for PRs from this repository: PRs from forks never run with the
+#   OPENROUTER_KEY secret (and `pull_request_target` is deliberately not
+#   used). Dependabot PRs are skipped too: they get no Actions secrets.
+# - The model and the reviewer's instructions are in .pr_agent.toml, which
+#   PR-Agent reads from the default branch.
+# - The reviewer's comments are suggestions for the author, not checks:
+#   this job does not gate merging.
+# Docs: docs/pr-review.md.
+name: PR review
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+
+permissions: {}
+
+concurrency:
+  group: pr-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # Only the local action is needed; PR-Agent reads the diff through the
+      # GitHub API and does not run any code from the PR.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/pr-agent
+      - name: PR-Agent review
+        uses: ./.github/actions/pr-agent
+        env:
+          OPENROUTER.KEY: ${{ secrets.OPENROUTER_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          github_action_config.auto_review: "true"
+          github_action_config.auto_describe: "false"
+          github_action_config.auto_improve: "false"
+          # New pushes: review again (the review comment is updated in place).
+          github_action_config.handle_push_trigger: "true"
+          github_action_config.push_commands: '["/review"]'

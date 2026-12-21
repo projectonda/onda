@@ -43,6 +43,12 @@ entry that talks about removing existing behavior should be very rare.
   GitHub actions are pinned to full commit SHAs (version in a comment).
   Dependabot proposes weekly updates for the actions and for
   `constraints.txt`.
+* **Automatic PR review** (`.github/workflows/pr-review.yml`, `.pr_agent.toml`,
+  `docs/pr-review.md`): PR-Agent reviews every pull request from this
+  repository with a model through OpenRouter (review only; correctness,
+  security, missing tests, protocol consistency). Minimal permissions, never
+  run for fork PRs, image pinned by digest and updated by Dependabot. The
+  model is one line in `.pr_agent.toml`.
 * **Local LLM guard and `openai_compat` backend** (v0.3 M2-A,
   `src/onda/llm_guard.py`, `docs/v0.3-m2.md`): `ONDA_LLM_BACKEND=openai_compat`
   for any OpenAI-compatible server. Endpoint tiers: loopback always
