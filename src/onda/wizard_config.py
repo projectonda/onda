@@ -68,6 +68,8 @@ def validate_llm_values(values: dict[str, Any]) -> dict[str, Any]:
         if key not in WIZARD_KEYS:
             raise WizardConfigError(f"not a wizard setting: {key!r}")
         annotation = OndaSettings.model_fields[key].annotation
+        if annotation is None:  # every OndaSettings field is annotated; narrows the type
+            raise WizardConfigError(f"{key}: no type")
         try:
             out[key] = TypeAdapter(annotation).validate_python(value)
         except ValidationError as exc:

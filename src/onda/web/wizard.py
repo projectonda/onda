@@ -20,6 +20,8 @@ send no prompt and follow no redirect.
 
 from __future__ import annotations
 
+import ipaddress
+import json
 import os
 import platform
 import time
@@ -58,6 +60,7 @@ DETECT_TARGETS: tuple[tuple[Backend, str], ...] = (
     ("openai_compat", "http://127.0.0.1:8080/v1"),
 )
 PROBE_TIMEOUT_S = 2.0
+MAX_PROBE_BYTES = 1024 * 1024  # a model list is a few KB; refuse a huge reply
 MAX_URL_LEN = 500
 MAX_MODEL_LEN = 200
 MAX_MODELS = 50
@@ -169,22 +172,42 @@ def _models_from(backend: str, data: Any) -> list[str]:
 async def probe(
     backend: str, url: str, *, transport: httpx.AsyncBaseTransport | None = None
 ) -> dict[str, Any]:
-    """List the models a server offers. Sends no prompt, follows no redirect."""
+    """List the models a server offers. Sends no prompt, follows no redirect.
+
+    The reply is read in chunks and abandoned past MAX_PROBE_BYTES, whatever
+    its Content-Length says (a chunked reply has none).
+    """
 
     path = "/api/tags" if backend == "ollama" else "/models"
     result: dict[str, Any] = {"backend": backend, "url": url, "reachable": False, "models": []}
     try:
-        async with httpx.AsyncClient(
-            timeout=PROBE_TIMEOUT_S, transport=transport, follow_redirects=False
-        ) as client:
-            resp = await client.get(url.rstrip("/") + path)
-        if resp.status_code != 200:
-            return result
+        async with (
+            httpx.AsyncClient(
+                timeout=PROBE_TIMEOUT_S, transport=transport, follow_redirects=False
+            ) as client,
+            client.stream("GET", url.rstrip("/") + path) as resp,
+        ):
+            if resp.status_code != 200:
+                return result
+            body = bytearray()
+            async for chunk in resp.aiter_bytes():
+                body += chunk
+                if len(body) > MAX_PROBE_BYTES:
+                    log.info("wizard.probe_reply_too_large", backend=backend)
+                    return result
         result["reachable"] = True
-        result["models"] = _models_from(backend, resp.json())
+        result["models"] = _models_from(backend, json.loads(bytes(body)))
     except (httpx.HTTPError, ValueError):
         pass
     return result
+
+
+def _is_ip(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
 
 
 # ---- The service --------------------------------------------------------------------
@@ -283,9 +306,12 @@ class WizardService:
         url = url.strip()
         try:
             parsed = httpx.URL(url)
-        except httpx.InvalidURL:
+            host = normalize_host(parsed.host)
+            if host and not _is_ip(host):
+                host.encode("idna")  # empty or over-long labels ("a..b") fail here
+        except (httpx.InvalidURL, ValueError):  # IDNAError / UnicodeError are ValueErrors
             raise WizardError("bad_url") from None
-        if parsed.scheme not in ("http", "https") or not parsed.host:
+        if parsed.scheme not in ("http", "https") or not host:
             raise WizardError("bad_url")
         if parsed.userinfo:  # credentials in the URL would end up in wizard.json
             raise WizardError("bad_url")

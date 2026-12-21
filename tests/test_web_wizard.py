@@ -247,6 +247,24 @@ async def test_probe_does_not_follow_redirects() -> None:
 
 
 @pytest.mark.trio
+async def test_probe_refuses_a_huge_reply() -> None:
+    from onda.web.wizard import MAX_PROBE_BYTES
+
+    async def chunks() -> Any:
+        filler = b" " * 65536
+        yield b'{"models": ['
+        for _ in range(MAX_PROBE_BYTES // len(filler) + 2):
+            yield filler
+        yield b"]}"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=chunks())  # chunked: no Content-Length
+
+    r = await probe("ollama", "http://127.0.0.1:11434", transport=httpx.MockTransport(handler))
+    assert r["reachable"] is False and r["models"] == []
+
+
+@pytest.mark.trio
 async def test_detect_probes_only_the_loopback_defaults(tmp_path: Path, profile: ProfileStore) -> None:
     seen: list[str] = []
 
@@ -344,6 +362,9 @@ async def test_models_need_the_guard(tmp_path: Path, profile: ProfileStore) -> N
         "127.0.0.1:8080",
         "",
         "http://user:pw@127.0.0.1:8080/v1",
+        "http://a..b:8080/v1",  # empty label: the resolver would raise UnicodeError
+        "http://" + "a" * 64 + ".com/v1",  # label over 63 characters
+        "http://xn--zz.com/v1",  # invalid punycode (IDNAError)
         "http://" + "a" * 600,
         None,
     ],

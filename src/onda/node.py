@@ -426,10 +426,14 @@ class Node:
     def _apply_wizard_settings(self, settings: OndaSettings) -> None:
         """The wizard changed the LLM choice: swap the backend, no restart."""
 
+        # No preflight here: the wizard has just run the endpoint guard for this
+        # URL (in a worker thread), and the guard runs again before every
+        # request. A preflight would resolve DNS on the event loop and could
+        # fail after the swap, leaving the page with an error for a change
+        # that did happen.
         self.settings = settings
         self.llm = make_backend(settings, confirmations=self.profile.confirmed_llm_hosts)
         log.info("llm.backend_changed", backend=settings.llm_backend)
-        self._preflight_llm()
 
     def _require_web(self) -> WebUI:
         if self.web is None:
