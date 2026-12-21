@@ -50,6 +50,7 @@ if TYPE_CHECKING:
     from .network.transport_base import PeerEndpoint, Transport, TransportName
     from .transports._libp2p_shared import Libp2pHost
     from .transports.proximity import ProximityTransport
+    from .web import WebUI
 
 log = get_logger(__name__)
 
@@ -98,6 +99,12 @@ class Node:
         self._v2_transports: list[Transport] = []  # concrete transports owned by manager
         self._proximity: ProximityTransport | None = None  # ProximityTransport, if enabled
 
+        # v0.3 web UI: only with web_enabled (needs the `onda[web]` extra).
+        # Off, nothing is imported, no port is opened, no file is created.
+        self.web: WebUI | None = None
+        if settings.web_enabled:
+            self.web = self._build_web()
+
         self.ipc = IPCServer(settings.ipc_socket_path)
         self._register_ipc_methods()
 
@@ -130,6 +137,8 @@ class Node:
         async with trio.open_nursery() as nursery:
             nursery.start_soon(self.transport.serve)
             nursery.start_soon(self.ipc.serve)
+            if self.web is not None:
+                nursery.start_soon(self.web.serve)
             await trio.sleep_forever()
 
     async def _run_v2(self) -> None:
@@ -156,6 +165,8 @@ class Node:
                     nursery.start_soon(dial_bs)
 
             nursery.start_soon(self.ipc.serve)
+            if self.web is not None:
+                nursery.start_soon(self.web.serve)
             await trio.sleep_forever()
 
     async def _build_transport_v2(self) -> None:
@@ -383,6 +394,40 @@ class Node:
         self.ipc.register("profile.get", self._ipc_profile_get)
         self.ipc.register("profile.next", self._ipc_profile_next)
         self.ipc.register("profile.answer", self._ipc_profile_answer)
+        # v0.3: web UI access (`onda setup-code`, `onda passwd`).
+        self.ipc.register("web.setup_code", self._ipc_web_setup_code)
+        self.ipc.register("web.set_password", self._ipc_web_set_password)
+
+    def _build_web(self) -> WebUI:
+        try:
+            from .web import WebUI
+        except ImportError as exc:  # extra not installed
+            raise RuntimeError(
+                f"web_enabled=true needs the web extra: pip install 'onda[web]' ({exc})"
+            ) from exc
+        return WebUI(self.settings)
+
+    def _require_web(self) -> WebUI:
+        if self.web is None:
+            raise IPCError(
+                code="web_disabled",
+                message="the web UI is off (set ONDA_WEB_ENABLED=true)",
+            )
+        return self.web
+
+    async def _ipc_web_setup_code(self, _: dict[str, Any]) -> dict[str, Any]:
+        web = self._require_web()
+        return {"setup_code": web.setup_code()}
+
+    async def _ipc_web_set_password(self, params: dict[str, Any]) -> dict[str, Any]:
+        web = self._require_web()
+        from .web.auth import PasswordRejected
+
+        try:
+            await web.auth.set_password(params.get("password"))
+        except PasswordRejected as exc:
+            raise IPCError(code=f"password_{exc.code}", message=str(exc)) from exc
+        return {"ok": True, "sessions_ended": True}
 
     def _preflight_llm(self) -> None:
         """Log whether the configured LLM endpoint passes the guard (v0.3).
