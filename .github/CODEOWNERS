@@ -31,3 +31,4 @@
 
 # Debian package and systemd unit
 /packaging/                          @nanatofu
+/src/onda/local_install.py           @nanatofu

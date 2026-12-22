@@ -48,6 +48,13 @@ entry that talks about removing existing behavior should be very rare.
 
 ### Added
 
+* **One-command installer on top of Ollama** (item 4 of
+  `docs/v0.3-installer.md`; `packaging/install/install.sh`,
+  `src/onda/local_install.py`, `docs/install.md`): macOS and Linux, in the
+  home folder, without sudo; starts at login; run again, it updates and goes
+  back if the new version does not start. `onda uninstall` removes the program
+  and keeps the data unless `--delete-data` is given. It works from the first
+  release that includes it.
 * **Release files for the one-command installer** (`packaging/release/`,
   `.github/workflows/release.yml`, `docs/release.md`): wheels for the
   dependencies that have none (Intel Mac included), one lock file with hashes

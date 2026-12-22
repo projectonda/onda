@@ -14,6 +14,8 @@ on:
     paths:
       - .github/workflows/release.yml
       - packaging/release/**
+      - packaging/install/**
+      - src/onda/local_install.py
 
 permissions:
   contents: read
@@ -203,6 +205,8 @@ jobs:
           tar -xJf release/gmp-*.tar.xz -C /tmp
           cp /tmp/gmp-*/COPYING.LESSERv3 release/GMP-COPYING.LESSERv3.txt
           cp /tmp/gmp-*/COPYINGv3 release/GMP-COPYINGv3.txt
+          python packaging/release/bundle.py uv "$UV_VERSION" release
+          python packaging/release/bundle.py installer release
           python packaging/release/bundle.py sums release
           cat release/SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -261,6 +265,20 @@ jobs:
               --only-binary :all: --find-links release -r bad.txt; then
             echo "installed with wrong hashes" >&2; exit 1
           fi
+      - name: systemd for this user
+        if: runner.os == 'Linux'
+        run: |
+          sudo loginctl enable-linger "$USER"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+      - name: install.sh, from nothing to the first answer, update, uninstall
+        env:
+          ONDA_E2E: "1"
+        run: python packaging/install/e2e.py release
+      - name: Log of the service
+        if: failure()
+        run: |
+          tail -n 100 ~/.onda/onda.log || true
+          [ "$RUNNER_OS" != Linux ] || journalctl --user -u onda -n 100 --no-pager
 
   attest:
     name: build attestation

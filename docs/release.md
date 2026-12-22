@@ -14,6 +14,8 @@ One artifact, `release`:
 | `fastecdsa-*.whl` | one per system, with GMP inside (no upstream wheel for Python 3.13) |
 | `cryptography-*.whl`, `argon2_cffi_bindings-*.whl` | Intel Mac only (no upstream wheel any more) |
 | `python_baseconv-*.whl`, `varint-*.whl` | pure Python, published upstream only as source |
+| `install.sh` | the installer, with the hash of every file it downloads |
+| `uv-<system>.gz`, `UV-LICENSE-*` | uv, taken from its PyPI wheels |
 | `requirements-<system>.txt` | every package with version and hash |
 | `gmp-*.tar.xz`, `GMP-COPYING*` | source and licences of the bundled GMP (LGPL) |
 | `SHA256SUMS` | hashes of all of the above |
@@ -29,7 +31,9 @@ to keep secure. The script fails if a package is not pinned there.
 On each system, on a clean runner with no usable compiler: install with
 `--require-hashes`, wheels only; sign, verify, encrypt and hash with the
 compiled libraries (`packaging/release/smoke.py`); import libp2p and the web
-UI; an altered hash stops the install.
+UI; an altered hash stops the install. Then `packaging/install/e2e.py` runs
+the real `install.sh` with launchd or systemd and a fake Ollama: errors that
+must write nothing, install, first answer in chat, update, uninstall.
 
 The Apple Silicon `fastecdsa` is built on an Intel runner, because GitHub often
 has no Apple Silicon one free (it cancels the job after 15 minutes). Its
@@ -45,6 +49,9 @@ tested anyway.
    `sha256sum -c SHA256SUMS` and
    `gh attestation verify onda-*.whl --repo projectonda/onda`.
 3. Create the tag and the GitHub release with those files (maintainer only).
+   The tag must be `v` + the version (`v0.3.0`): `install.sh` downloads from
+   there. Not a *pre-release*: the command in `docs/install.md` follows
+   GitHub's "latest", which skips those.
 
 ## Updating
 
