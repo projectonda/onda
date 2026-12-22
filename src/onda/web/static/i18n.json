@@ -111,7 +111,11 @@
     "llm.in_use": "Già in uso, con il modello {model}.",
     "llm.model_fixed": "Modello: {model} (fissato all'avvio).",
     "llm.back_home": "Torna alla conversazione",
-    "chat.title": "Conversazione"
+    "chat.title": "Conversazione",
+    "interview.later": "Più tardi",
+    "interview.later_help": "Puoi rispondere quando vuoi: le domande restano nel menu della conversazione.",
+    "home.interview": "Rispondi alle domande",
+    "home.interview_invite": "Quando vuoi, ci sono alcune domande brevi per conoscerti."
   },
   "en": {
     "app.title": "Onda",
@@ -225,6 +229,10 @@
     "llm.in_use": "Already in use, with model {model}.",
     "llm.model_fixed": "Model: {model} (fixed at startup).",
     "llm.back_home": "Back to the conversation",
-    "chat.title": "Conversation"
+    "chat.title": "Conversation",
+    "interview.later": "Later",
+    "interview.later_help": "You can answer whenever you like: the questions stay in the menu of the conversation.",
+    "home.interview": "Answer the questions",
+    "home.interview_invite": "Whenever you like, there are a few short questions about you."
   }
 }

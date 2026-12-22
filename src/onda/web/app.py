@@ -16,6 +16,7 @@ Wizard (part 2; logged in, only when the node passes a WizardService):
   GET  /api/hardware            RAM and CPU
   GET  /api/interview           interview state (next question)
   POST /api/interview/answer    {question_id, value}
+  POST /api/interview/later     go on without it; offered again from the chat
   GET  /api/llm                 effective / saved / locked LLM settings
   GET  /api/llm/detect          local servers on the loopback defaults
   POST /api/llm/check           {backend, url, lang}
@@ -378,6 +379,9 @@ def build_app(ctx: WebContext, *, allowed_hosts: frozenset[str] = frozenset()) -
     async def interview_state(w: WizardService, _r: Request) -> Any:
         return w.interview_state()
 
+    async def interview_later(w: WizardService, _r: Request) -> Any:
+        return await w.postpone_interview()
+
     async def interview_answer(w: WizardService, r: Request) -> Any:
         data = await _read_json(r)
         return w.answer(data.get("question_id"), data.get("value"))
@@ -477,6 +481,7 @@ def build_app(ctx: WebContext, *, allowed_hosts: frozenset[str] = frozenset()) -
         Route("/api/hardware", wizard_endpoint(hardware), methods=["GET"]),
         Route("/api/interview", wizard_endpoint(interview_state), methods=["GET"]),
         Route("/api/interview/answer", wizard_endpoint(interview_answer), methods=["POST"]),
+        Route("/api/interview/later", wizard_endpoint(interview_later), methods=["POST"]),
         Route("/api/llm", wizard_endpoint(llm_state), methods=["GET"]),
         Route("/api/llm/detect", wizard_endpoint(llm_detect), methods=["GET"]),
         Route("/api/llm/check", wizard_endpoint(llm_check), methods=["POST"]),
