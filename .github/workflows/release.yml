@@ -99,7 +99,8 @@ jobs:
         env:
           CIBW_ENVIRONMENT: OPENSSL_DIR=/tmp/openssl OPENSSL_STATIC=1
         run: |
-          python -m pip install "cibuildwheel==${CIBUILDWHEEL_VERSION}"
+          # uv: argon2-cffi-bindings asks cibuildwheel to build with it.
+          python -m pip install "cibuildwheel==${CIBUILDWHEEL_VERSION}" "uv==${UV_VERSION}"
           for name in cryptography argon2-cffi-bindings; do
             (cd "src/$name" && python -m cibuildwheel . --output-dir "$GITHUB_WORKSPACE/wheels")
           done

@@ -110,6 +110,8 @@ def with_our_hashes(lock: str, ours: dict[str, tuple[str, str]]) -> str:
                 raise SystemExit(f"{name}: we built {version}, the lock wants {m[2]}")
             block = f"{m[1]}=={version} \\\n    --hash=sha256:{digest}"
         out.append(block)
+    if "onda" not in left:
+        raise SystemExit("onda: no wheel in the directory")
     version, digest = left.pop("onda")
     if left:
         raise SystemExit(f"built but not needed: {', '.join(sorted(left))}")

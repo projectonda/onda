@@ -48,6 +48,7 @@ def test_lock_accepts_only_our_wheels_for_what_we_build() -> None:
     [
         (LOCK, {"fastecdsa": ("9", "d"), "onda": ("1", "e")}, "we built 9"),
         (LOCK, {"varint": ("1", "d"), "onda": ("1", "e")}, "not needed: varint"),
+        (LOCK, {"fastecdsa": ("2.3.2", "d")}, "onda: no wheel"),
         ("httpx==0.28.1\n", {"onda": ("1", "e")}, "no hash"),
         ("-e .\n", {"onda": ("1", "e")}, "unexpected line"),
     ],
