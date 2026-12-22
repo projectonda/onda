@@ -2,7 +2,7 @@
 # Generated from the dev venv where the test suite (incl. golden tests)
 # passes; regenerate deliberately when bumping a dependency.
 # Packages not listed here (e.g. Linux-only transitive deps) resolve freely.
-aioquic==1.9.3
+aioquic==1.10.0
 annotated-doc==0.0.4
 annotated-types==0.7.0
 anyio==4.16.0
