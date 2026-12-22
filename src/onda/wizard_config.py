@@ -82,6 +82,8 @@ class WizardConfig:
     llm: dict[str, Any] = field(default_factory=dict)
     llm_tested_at: str | None = None
     completed_at: str | None = None
+    # The owner put the interview off ("later"): the wizard goes on without it.
+    interview_later_at: str | None = None
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -89,6 +91,7 @@ class WizardConfig:
             "llm": self.llm,
             "llm_tested_at": self.llm_tested_at,
             "completed_at": self.completed_at,
+            "interview_later_at": self.interview_later_at,
         }
 
 
@@ -117,10 +120,12 @@ def load(path: Path) -> WizardConfig:
         return WizardConfig()
     tested = data.get("llm_tested_at")
     completed = data.get("completed_at")
+    later = data.get("interview_later_at")
     return WizardConfig(
         llm=llm,
         llm_tested_at=tested if isinstance(tested, str) else None,
         completed_at=completed if isinstance(completed, str) else None,
+        interview_later_at=later if isinstance(later, str) else None,
     )
 
 

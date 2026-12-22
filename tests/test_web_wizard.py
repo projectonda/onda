@@ -574,6 +574,44 @@ async def test_complete_needs_interview_and_engine(tmp_path: Path, profile: Prof
     assert (await svc.complete())["completed_at"] == first  # idempotent
 
 
+@pytest.mark.trio
+async def test_interview_later(tmp_path: Path, profile: ProfileStore) -> None:
+    svc = make_service(plain_settings(tmp_path), profile)
+    first = QUESTIONS[0].id
+    svc.answer(first, ANSWERS[first])  # put off half way: the answer stays
+    status = await svc.postpone_interview()
+    assert (status["interview_later"], status["interview_complete"]) == (True, False)
+    with pytest.raises(WizardError) as ei:  # only the interview is optional
+        await svc.complete()
+    assert ei.value.code == "llm_not_selected"
+    await svc.select("ollama", "http://127.0.0.1:11434", "qwen2.5:3b")
+    assert (await svc.complete())["completed"] is True
+
+    # After a restart: still put off, and the questions go on where they stopped.
+    again = make_service(plain_settings(tmp_path), profile)
+    assert again.status()["interview_later"] is True
+    state = again.interview_state()
+    assert state["answers"][first]["value"] == ANSWERS[first]
+    assert state["next"]["id"] == QUESTIONS[1].id
+    answer_all(again)
+    assert again.status()["interview_complete"] is True
+
+
+def test_wizard_file_from_before_later(tmp_path: Path) -> None:
+    path = tmp_path / "wizard.json"
+    path.write_text('{"version": 1, "llm": {}, "completed_at": "2026-12-22T10:00:00Z"}')
+    cfg = wizard_config.load(path)
+    assert cfg.completed_at is not None and cfg.interview_later_at is None
+
+
+def test_setup_code_in_the_address_is_removed_at_once() -> None:
+    js = load_static()["app.js"].decode()
+    body = js[js.index("function takeSetupCode()") :]
+    assert "history.replaceState" in body[: body.index("\n  }\n")]
+    start = js[js.index("async function start()") :]
+    assert start.index("takeSetupCode()") < start.index("fetch(")
+
+
 def test_interview_through_the_service(tmp_path: Path, profile: ProfileStore) -> None:
     svc = make_service(plain_settings(tmp_path), profile)
     state = svc.interview_state()
@@ -661,6 +699,7 @@ WIZARD_ROUTES = [
     ("GET", "/api/hardware"),
     ("GET", "/api/interview"),
     ("POST", "/api/interview/answer"),
+    ("POST", "/api/interview/later"),
     ("GET", "/api/llm"),
     ("GET", "/api/llm/detect"),
     ("POST", "/api/llm/check"),

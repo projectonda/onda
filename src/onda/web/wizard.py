@@ -26,6 +26,7 @@ import os
 import platform
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -47,7 +48,7 @@ from ..llm_guard import (
 )
 from ..log import get_logger
 from ..profile import ProfileStore
-from ..wizard_config import WizardConfig, WizardConfigError
+from ..wizard_config import WizardConfigError
 
 log = get_logger(__name__)
 
@@ -274,6 +275,7 @@ class WizardService:
     def status(self) -> dict[str, Any]:
         return {
             "interview_complete": self.interview.next() is None,
+            "interview_later": self.config.interview_later_at is not None,
             "llm_selected": self._llm_selected(),
             "llm_tested": self.config.llm_tested_at is not None,
             "completed": self.config.completed_at is not None,
@@ -465,9 +467,8 @@ class WizardService:
         except WizardConfigError as exc:
             raise WizardError("bad_value", str(exc)) from None
         async with self._config_lock:
-            self.config = WizardConfig(
-                llm=values, llm_tested_at=None, completed_at=self.config.completed_at
-            )
+            # A new engine only resets its test; the rest of the file stays.
+            self.config = replace(self.config, llm=values, llm_tested_at=None)
             await self._save()
             self._on_settings(self.settings)
         log.info("wizard.llm_selected", backend=backend, model=model)
@@ -505,8 +506,21 @@ class WizardService:
         config = self.config
         await anyio.to_thread.run_sync(lambda: wizard_config.save(self.path, config))
 
+    async def postpone_interview(self) -> dict[str, Any]:
+        """The owner chose "later": go on without the (rest of the) interview.
+
+        Answers already given stay; the page offers the questions again from
+        the chat (decision 4b of docs/v0.3-installer.md).
+        """
+
+        async with self._config_lock:
+            if self.config.interview_later_at is None:
+                self.config.interview_later_at = _now()
+                await self._save()
+        return self.status()
+
     async def complete(self) -> dict[str, Any]:
-        if self.interview.next() is not None:
+        if self.interview.next() is not None and self.config.interview_later_at is None:
             raise WizardError("interview_incomplete")
         if not self._llm_selected():
             raise WizardError("llm_not_selected")

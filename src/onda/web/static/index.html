@@ -78,6 +78,8 @@
           <button type="button" id="q-skip" data-i18n="common.skip" hidden></button>
           <button class="primary" data-i18n="common.next"></button>
         </div>
+        <button type="button" id="q-later" class="link" data-i18n="interview.later"></button>
+        <small data-i18n="interview.later_help"></small>
       </form>
     </section>
 
@@ -164,11 +166,17 @@
           <div class="menu-body">
             <button type="button" id="chat-new" data-i18n="chat.new" hidden></button>
             <button type="button" id="change-engine"></button>
+            <button type="button" id="open-interview" data-i18n="home.interview" hidden></button>
             <small id="home-engine"></small>
             <small id="home-fixed" hidden></small>
             <small id="home-intro"></small>
           </div>
         </details>
+      </div>
+
+      <div id="interview-invite" class="server" hidden>
+        <p data-i18n="home.interview_invite"></p>
+        <button type="button" id="invite-interview" data-i18n="home.interview"></button>
       </div>
 
       <div id="chat" hidden>
