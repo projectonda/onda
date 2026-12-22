@@ -18,7 +18,7 @@ charset-normalizer==3.5.3
 click==8.3.3
 coincurve==21.0.0
 cryptography==51.0.1
-dnspython==2.8.0
+dnspython==2.9.2
 fastecdsa==2.3.2
 grpcio==1.80.0
 h11==0.16.0
