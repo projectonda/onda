@@ -48,6 +48,11 @@ entry that talks about removing existing behavior should be very rare.
 
 ### Added
 
+* **Release files for the one-command installer** (`packaging/release/`,
+  `.github/workflows/release.yml`, `docs/release.md`): wheels for the
+  dependencies that have none (Intel Mac included), one lock file with hashes
+  per system, checksums and a build attestation. Nothing is published
+  automatically.
 * **"Later" for the interview, and the setup code in the link** (item 2 of
   `docs/v0.3-installer.md`; `src/onda/web/`): the wizard can go on without the
   interview, which the chat offers again; a link ending in `#setup=CODE` fills

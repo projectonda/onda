@@ -1,0 +1,282 @@
+# Files of a release for the one-command installer (docs/release.md): wheels,
+# lock files with hashes, checksums. It publishes nothing: the result is a
+# workflow artifact, and creating the GitHub release stays a manual step.
+#
+#   by hand (Actions -> release files -> Run workflow, on main): also signs
+#     the files with a GitHub build attestation;
+#   on pull requests that touch these files: same build and install tests,
+#     no attestation.
+name: release files
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - packaging/release/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-files-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CIBUILDWHEEL_VERSION: "4.3.5"
+  UV_VERSION: "0.14.0"
+  # The installer brings its own Python 3.13, so one version is enough.
+  CIBW_BUILD: "cp313-*"
+  CIBW_SKIP: "*-musllinux_*"
+  CIBW_ARCHS: native
+  MACOSX_DEPLOYMENT_TARGET: "11.0"
+
+jobs:
+  # Downloaded once: the GMP servers often do not answer some runners, and
+  # each build job downloading it by itself failed at random.
+  gmp-source:
+    name: GMP source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash packaging/release/build-gmp.sh --download-only
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gmp-source
+          path: /tmp/gmp-*.tar.xz
+          if-no-files-found: error
+
+  # fastecdsa has no wheel for Python 3.13 on any system.
+  fastecdsa:
+    name: fastecdsa ${{ matrix.target }}
+    needs: gmp-source
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, target: linux-x86_64, arch: x86_64}
+          - {os: ubuntu-24.04-arm, target: linux-aarch64, arch: aarch64}
+          - {os: macos-15-intel, target: macos-x86_64, arch: x86_64}
+          # Built on Intel: GitHub often has no Apple Silicon runner, and a
+          # build waiting for one would block every other system. The install
+          # test below still runs on Apple Silicon.
+          - {os: macos-15-intel, target: macos-arm64, arch: arm64}
+    env:
+      CIBW_ARCHS: ${{ matrix.arch }}
+      GMP_ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Fetch the source
+        run: |
+          python packaging/release/bundle.py fetch src fastecdsa
+          # Inside the source: on Linux the build container sees only that.
+          cp packaging/release/build-gmp.sh src/fastecdsa/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: gmp-source
+          path: src/fastecdsa
+      - name: Build
+        env:
+          CIBW_BEFORE_ALL: bash {project}/build-gmp.sh
+          CIBW_ENVIRONMENT: CFLAGS="-I/tmp/gmp/include" LDFLAGS="-L/tmp/gmp/lib"
+          # auditwheel looks for libgmp here to copy it into the wheel.
+          CIBW_REPAIR_WHEEL_COMMAND_LINUX: >-
+            LD_LIBRARY_PATH=/tmp/gmp/lib auditwheel repair -w {dest_dir} {wheel}
+          CIBW_TEST_COMMAND: >-
+            python -c "from fastecdsa import curve, ecdsa, keys;
+            d, Q = keys.gen_keypair(curve.P256);
+            assert ecdsa.verify(ecdsa.sign('onda', d), 'onda', Q)"
+        run: |
+          python -m pip install "cibuildwheel==${CIBUILDWHEEL_VERSION}"
+          cd src/fastecdsa && python -m cibuildwheel . --output-dir "$GITHUB_WORKSPACE/wheels"
+      - name: GMP must be inside the wheel, for the right processor
+        run: |
+          python -m zipfile -e wheels/*.whl unpacked
+          libraries="$(find unpacked -name '*.so*' -o -name '*.dylib')"
+          grep libgmp <<<"$libraries"
+          want="${GMP_ARCH/_/[-_]}"
+          while read -r library; do
+            file -b "$library" | grep -E "$want"
+          done <<<"$libraries"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wheels-fastecdsa-${{ matrix.target }}
+          path: wheels/*.whl
+          if-no-files-found: error
+
+  # No upstream wheels for Intel Macs any more. Same versions as elsewhere:
+  # no security library is held back (docs/v0.3-installer.md, 5c).
+  intel-mac:
+    name: cryptography and argon2, Intel Mac
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Fetch the sources
+        run: python packaging/release/bundle.py fetch src cryptography argon2-cffi-bindings
+      - name: OpenSSL
+        run: bash packaging/release/build-openssl-macos.sh
+      - name: Build
+        env:
+          CIBW_ENVIRONMENT: OPENSSL_DIR=/tmp/openssl OPENSSL_STATIC=1
+        run: |
+          # uv: argon2-cffi-bindings asks cibuildwheel to build with it.
+          python -m pip install "cibuildwheel==${CIBUILDWHEEL_VERSION}" "uv==${UV_VERSION}"
+          for name in cryptography argon2-cffi-bindings; do
+            (cd "src/$name" && python -m cibuildwheel . --output-dir "$GITHUB_WORKSPACE/wheels")
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wheels-intel-mac
+          path: wheels/*.whl
+          if-no-files-found: error
+
+  # onda, and two pure Python dependencies published only as source: the
+  # installer never builds anything, so they need a wheel too.
+  pure:
+    name: onda and pure Python wheels
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Build
+        run: |
+          python packaging/release/bundle.py fetch src python-baseconv varint
+          for source in . src/python-baseconv src/varint; do
+            python -m pip wheel --no-deps -w wheels "$source"
+          done
+          built=(wheels/*-none-any.whl)
+          printf '%s\n' "${built[@]}"
+          [ "${#built[@]}" -eq 3 ]
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wheels-pure
+          path: wheels/*.whl
+          if-no-files-found: error
+
+  bundle:
+    name: lock files and checksums
+    needs: [fastecdsa, intel-mac, pure]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: wheels-*
+          path: release
+          merge-multiple: true
+      # LGPL: the source of the GMP inside the fastecdsa wheels goes with them.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: gmp-source
+          path: release
+      - name: Lock files, GMP source and checksums
+        run: |
+          python -m pip install "uv==${UV_VERSION}"
+          python packaging/release/bundle.py lock release release
+          tar -xJf release/gmp-*.tar.xz -C /tmp
+          cp /tmp/gmp-*/COPYING.LESSERv3 release/GMP-COPYING.LESSERv3.txt
+          cp /tmp/gmp-*/COPYINGv3 release/GMP-COPYINGv3.txt
+          python packaging/release/bundle.py sums release
+          cat release/SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: release/
+          if-no-files-found: error
+
+  # What the installer will do, on clean runners and with no compiler.
+  install:
+    name: install ${{ matrix.target }}
+    needs: bundle
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, target: linux-x86_64}
+          - {os: ubuntu-24.04-arm, target: linux-aarch64}
+          - {os: macos-15-intel, target: macos-x86_64}
+          - {os: macos-15, target: macos-arm64}
+    env:
+      TARGET: ${{ matrix.target }}
+      CC: /usr/bin/false
+      CXX: /usr/bin/false
+      UV_PYTHON_PREFERENCE: only-managed # uv's own Python, as in the installer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - name: Install with hashes, wheels only
+        run: |
+          (cd release && shasum -a 256 -c SHA256SUMS)
+          python -m pip install "uv==${UV_VERSION}"
+          uv venv --python 3.13 "$RUNNER_TEMP/venv"
+          uv pip install --python "$RUNNER_TEMP/venv/bin/python" --require-hashes \
+            --only-binary :all: --find-links release -r "release/requirements-$TARGET.txt"
+      - name: Compiled dependencies and command line work
+        run: |
+          cd "$RUNNER_TEMP" # not the checkout: import the installed onda
+          venv/bin/python "$GITHUB_WORKSPACE/packaging/release/smoke.py"
+          venv/bin/onda --help >/dev/null
+      - name: A wrong hash stops the install
+        run: |
+          sed -E 's/(sha256:)[0-9a-f]{8}/\100000000/' "release/requirements-$TARGET.txt" > bad.txt
+          uv venv --python 3.13 "$RUNNER_TEMP/bad"
+          if uv pip install --python "$RUNNER_TEMP/bad/bin/python" --require-hashes --no-cache \
+              --only-binary :all: --find-links release -r bad.txt; then
+            echo "installed with wrong hashes" >&2; exit 1
+          fi
+
+  attest:
+    name: build attestation
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: install
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release/*
