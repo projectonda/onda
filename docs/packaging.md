@@ -40,6 +40,29 @@ executes the file as shell.
 
 After editing: `sudo systemctl restart onda`.
 
+## Peer-to-peer network: off by default
+
+Until v0.4 the package keeps the peer-to-peer network off (decision 3b in
+`docs/v0.3-installer.md`): `ONDA_HOST=127.0.0.1` and
+`ONDA_ENABLE_MDNS=false`. The identity (`did:key`) is still created, so the
+node is ready for the network. The libp2p port (9001) listens on loopback
+only and nothing is announced on the LAN. The web UI is not affected: it has
+its own address, `ONDA_WEB_HOST`.
+
+This holds for the default transport mode (`v1`). `--transport-mode v2` with
+mDNS off does not work yet: the node announces itself once and stops (#46).
+
+To turn the network on, set `ONDA_HOST=0.0.0.0` and `ONDA_ENABLE_MDNS=true`
+in `/etc/onda/onda.env` and restart the service.
+
+- *Upgrades:* `onda.env` is a conffile. If it was never edited, the upgrade
+  installs the new one and **the network goes off**; if it was edited, dpkg
+  asks, and keeping the old file leaves the network on.
+- *Change the library defaults instead:* rejected, v0.1/v0.2 defaults stay
+  as they are.
+- *Flags in `ONDA_START_ARGS`:* rejected, an owner who adds a flag there
+  would drop them without noticing.
+
 ## Using the CLI against the service
 
 The daemon's IPC socket is created with mode `0600` (v0.1 behavior), owned
@@ -102,8 +125,8 @@ anywhere in the package. Native library dependencies of the wheels (e.g.
 Network access to PyPI is needed at build time, not at install time.
 
 Package version: `0.3.0~m1-1`, set in `packaging/deb/build.sh`
-(`--version`). `pyproject.toml` still says `0.1.0`; that mismatch is a
-separate pre-existing issue and is not changed here.
+(`--version`). The Python package inside says `0.3.0.dev0` until the v0.3.0
+release (`pyproject.toml` and `onda.__version__`).
 
 ## Verifying (M1 PASS)
 

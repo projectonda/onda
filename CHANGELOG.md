@@ -8,6 +8,18 @@ entry that talks about removing existing behavior should be very rare.
 
 ### Changed
 
+* **.deb: peer-to-peer network off by default** until v0.4
+  (`packaging/deb/onda.env`, `docs/packaging.md`): `ONDA_HOST=127.0.0.1` and
+  `ONDA_ENABLE_MDNS=false`. The identity is still created; the web UI stays on
+  the LAN. An unedited `onda.env` is replaced on upgrade, which turns the
+  network off there too.
+* **Chat page after the first real test** (`src/onda/web/`,
+  `docs/v0.3-chat.md`): the conversation comes first, with engine and "New
+  conversation" in a menu; an engine fixed by a flag or `ONDA_*` variable is
+  shown as such, and only choices that take effect are offered; the owner's
+  system prompt asks for no needless refusals or lecturing.
+* **Version is now `0.3.0.dev0`** in `pyproject.toml` and `onda.__version__`
+  (it still said 0.1.0, #3).
 * **Cheaper automatic PR reviews** (`.github/workflows/pr-review.yml`,
   `docs/pr-review.md`): PRs that change only documentation are not reviewed,
   and reviews after a push use DeepSeek V4 Flash instead of V4 Pro.

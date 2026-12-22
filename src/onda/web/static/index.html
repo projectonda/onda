@@ -87,6 +87,7 @@
       <p id="hw" class="muted"></p>
       <p id="llm-current" class="muted"></p>
       <p id="llm-locked" class="note" hidden></p>
+      <p class="muted" data-i18n="llm.any_model"></p>
       <button type="button" id="detect" data-i18n="llm.detect"></button>
       <div id="servers" class="stack"></div>
 
@@ -104,25 +105,29 @@
           </label>
           <button data-i18n="llm.check"></button>
         </form>
-        <p id="tier" class="muted" hidden></p>
-        <p id="blocked" class="note" hidden></p>
-        <form id="confirm-form" class="stack warning" hidden>
-          <strong data-i18n="llm.confirm_title"></strong>
-          <p id="warning-text"></p>
-          <label class="check"><input type="checkbox" name="accept" required>
-            <span data-i18n="llm.confirm_check"></span></label>
-          <button class="primary" data-i18n="llm.confirm_submit"></button>
-        </form>
       </details>
+      <p id="tier" class="muted" hidden></p>
+      <p id="blocked" class="note" hidden></p>
+      <form id="confirm-form" class="stack warning" hidden>
+        <strong data-i18n="llm.confirm_title"></strong>
+        <p id="warning-text"></p>
+        <label class="check"><input type="checkbox" name="accept" required>
+          <span data-i18n="llm.confirm_check"></span></label>
+        <button class="primary" data-i18n="llm.confirm_submit"></button>
+      </form>
 
       <form id="select-form" class="stack" hidden>
         <p id="select-target" class="muted"></p>
-        <label><span id="model-label" data-i18n="llm.choose_model"></span>
+        <p id="model-fixed" hidden></p>
+        <label id="model-field"><span id="model-label" data-i18n="llm.choose_model"></span>
           <select id="model-select" name="model_choice" hidden></select>
           <input id="model-input" name="model" spellcheck="false" hidden>
         </label>
         <button class="primary" data-i18n="llm.select"></button>
       </form>
+      <div class="row">
+        <button type="button" id="llm-back" data-i18n="llm.back_home" hidden></button>
+      </div>
     </section>
 
     <section data-screen="test" hidden>
@@ -151,12 +156,19 @@
     </section>
 
     <section data-screen="home" hidden>
-      <h1 data-i18n="home.title"></h1>
-      <p id="home-intro"></p>
-      <p id="home-engine" class="muted"></p>
-      <div class="row">
-        <button type="button" id="change-engine" data-i18n="home.change_engine"></button>
-        <button type="button" id="chat-new" data-i18n="chat.new" hidden></button>
+      <div class="home-head">
+        <h1 id="home-title" data-i18n="home.title"></h1>
+        <h1 id="chat-title" data-i18n="chat.title" hidden></h1>
+        <details id="home-menu" class="menu">
+          <summary data-i18n="home.menu"></summary>
+          <div class="menu-body">
+            <button type="button" id="chat-new" data-i18n="chat.new" hidden></button>
+            <button type="button" id="change-engine"></button>
+            <small id="home-engine"></small>
+            <small id="home-fixed" hidden></small>
+            <small id="home-intro"></small>
+          </div>
+        </details>
       </div>
 
       <div id="chat" hidden>
@@ -165,7 +177,7 @@
         <p id="chat-status" class="muted" hidden></p>
         <form id="chat-form" class="stack">
           <label><span data-i18n="chat.label"></span>
-            <textarea id="chat-input" name="message" rows="3" maxlength="8000" required></textarea>
+            <textarea id="chat-input" name="message" rows="2" maxlength="8000" required></textarea>
           </label>
           <div class="row">
             <button type="button" id="chat-stop" data-i18n="chat.stop" hidden></button>
