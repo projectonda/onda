@@ -499,17 +499,19 @@ async def test_backend_the_wizard_does_not_offer_leaves_nothing_to_choose(
 
 
 def test_fixed_by_names_real_flags_and_variables() -> None:
-    from typer.testing import CliRunner
+    from typer.main import get_command
 
     from onda.cli import app
 
     assert set(FIXED_BY) == set(WIZARD_KEYS)
-    out = CliRunner().invoke(app, ["start", "--help"], env={"COLUMNS": "200"}).output
+    # The options themselves, not the help text: on GitHub Actions it is coloured.
+    start = get_command(app).commands["start"]
+    options = {opt for param in start.params for opt in param.opts}
     for key, text in FIXED_BY.items():
         *flags, variable = text.split(" / ")
         assert variable == f"ONDA_{key.upper()}"
         assert flags == ([f"--{key.replace('_', '-')}"] if flags else [])
-        assert all(flag in out for flag in flags)
+        assert set(flags) <= options
 
 
 @pytest.mark.trio
