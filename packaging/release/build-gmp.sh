@@ -24,10 +24,11 @@ for base in https://ftpmirror.gnu.org/gmp https://ftp.gnu.org/gnu/gmp https://gm
 done
 [ -n "$got" ] || { echo "GMP download failed from every source" >&2; exit 1; }
 echo "GMP from $got"
-if command -v sha256sum >/dev/null; then
-    echo "$GMP_SHA256  $archive" | sha256sum -c
-else
+# macOS also has a `sha256sum`, but its -c is different: go by the system.
+if [ "$(uname -s)" = Darwin ]; then
     echo "$GMP_SHA256  $archive" | shasum -a 256 -c
+else
+    echo "$GMP_SHA256  $archive" | sha256sum -c
 fi
 [ "${1:-}" != "--download-only" ] || exit 0
 
