@@ -1,4 +1,4 @@
-"""Typer CLI for Onda v0.1.
+"""Typer CLI for Onda.
 
 Two roles:
   * `onda start` runs the long-lived daemon (libp2p host + IPC server).
@@ -27,7 +27,7 @@ from .node import Node
 
 app = typer.Typer(
     name="onda",
-    help="Onda v0.1 — peer-to-peer protocol for personal AIs (https://projectonda.com)",
+    help="Onda — peer-to-peer protocol for personal AIs (https://projectonda.com)",
     no_args_is_help=True,
     add_completion=False,
 )

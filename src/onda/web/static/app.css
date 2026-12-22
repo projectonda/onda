@@ -87,3 +87,46 @@ ul { padding-left: 1.2rem; }
 .msg.user { align-self: flex-end; max-width: 90%; background: var(--bg); }
 .msg.assistant { align-self: flex-start; max-width: 100%; }
 .msg .who { display: block; font-size: 0.8rem; font-weight: 600; color: var(--muted); }
+
+/* Home: the conversation first; engine and "new conversation" in a menu. */
+.home-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  position: sticky; /* the menu stays reachable in a long conversation */
+  top: 0;
+  z-index: 3;
+  background: var(--bg);
+}
+.home-head h1 { margin: 0; }
+.menu { position: relative; margin: 0; }
+.menu > summary { padding: 0 8px; }
+.menu-body {
+  position: absolute;
+  right: 0;
+  z-index: 2;
+  width: min(19rem, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  overflow-wrap: anywhere;
+}
+[data-screen="home"], #chat { display: flex; flex-direction: column; }
+[data-screen="home"] { min-height: calc(100vh - 110px); min-height: calc(100dvh - 110px); }
+#chat { flex: 1; }
+#chat .chat-log { flex: 1; }
+#chat-form {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin: 0 0 -16px;
+  padding: 8px 0 16px;
+  gap: 8px;
+  background: var(--bg);
+}
+#chat-form .row { margin: 0; }

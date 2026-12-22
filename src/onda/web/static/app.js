@@ -14,6 +14,8 @@
     screen: "loading",
     node: "",
     target: null, // {backend, url, models}
+    llm: null, // last GET /api/llm
+    completed: false, // the wizard was finished: the engine page can go back
     chatAbort: null, // AbortController of the answer being streamed
   };
 
@@ -150,6 +152,7 @@
   async function route() {
     const w = await api("GET", "/api/wizard");
     if (!w.ok) return showError(w.data);
+    state.completed = w.data.completed;
     if (!w.data.interview_complete) return showInterview();
     if (!w.data.llm_selected) return showLLM();
     if (!w.data.completed) return w.data.llm_tested ? showSummary() : show("test");
@@ -206,8 +209,26 @@
 
   // ---- LLM engine ------------------------------------------------------------------
 
+  // Two addresses that differ only by a final slash are the same server.
+  function sameUrl(a, b) {
+    return a.replace(/\/+$/, "") === b.replace(/\/+$/, "");
+  }
+
+  // True when choosing this server would leave the engine as it is: it is
+  // already in use and its model is fixed at startup.
+  function alreadyInUse(backend, url) {
+    const e = state.llm.effective;
+    return (
+      state.completed &&
+      e.backend === backend &&
+      sameUrl(e.url, url) &&
+      state.llm.choices[backend].model !== null
+    );
+  }
+
   async function showLLM() {
     show("llm");
+    $("#llm-back").hidden = !state.completed;
     $("#select-form").hidden = true;
     $("#confirm-form").hidden = true;
     $("#blocked").hidden = true;
@@ -219,11 +240,13 @@
         : t("llm.hardware_unknown");
       $("#hw").textContent = t("llm.hardware", { ram: formatBytes(hw.data.ram_bytes), cpu });
     }
-    if (llm.ok) renderLLMState(llm.data);
+    if (!llm.ok) return showError(llm.data);
+    renderLLMState(llm.data);
     await detect();
   }
 
   function renderLLMState(data) {
+    state.llm = data;
     const e = data.effective;
     $("#llm-current").textContent = t("llm.current", {
       backend: e.backend,
@@ -231,7 +254,17 @@
       model: e.model || "-",
     });
     $("#llm-locked").hidden = data.locked.length === 0;
-    $("#llm-locked").textContent = t("llm.locked", { keys: data.locked.join(", ") });
+    $("#llm-locked").textContent = t("llm.locked", { keys: data.locked_by.join(", ") });
+    // "Another address" only for the engine types whose address is free.
+    const select = $("#custom-form").backend;
+    let first = null;
+    for (const o of select.options) {
+      const c = data.choices[o.value];
+      o.hidden = o.disabled = !c.allowed || c.url !== null;
+      if (!o.disabled && first === null) first = o.value;
+    }
+    $("#custom").hidden = first === null;
+    if (first !== null && select.selectedOptions[0].disabled) select.value = first;
   }
 
   async function detect() {
@@ -239,18 +272,40 @@
     box.replaceChildren(el("p", t("common.wait"), "muted"));
     const r = await api("GET", "/api/llm/detect");
     if (!r.ok) return showError(r.data);
-    const reachable = r.data.servers.filter((s) => s.reachable);
+    const choices = state.llm.choices;
+    // Offer only what would take effect: not a server whose type or address
+    // is ruled out by a value fixed at startup.
+    const servers = r.data.servers.filter((s) => {
+      const c = choices[s.backend];
+      return c.allowed && (c.url === null || sameUrl(c.url, s.url));
+    });
     box.replaceChildren();
-    if (reachable.length === 0) {
-      box.append(el("p", t("llm.detected_none"), "muted"));
+    // An address fixed at startup that detection does not look at. It is not
+    // probed here: "Check" goes through the endpoint guard first.
+    for (const [backend, c] of Object.entries(choices)) {
+      if (!c.allowed || c.url === null) continue;
+      if (servers.some((s) => s.backend === backend)) continue;
+      const card = el("div", undefined, "server");
+      card.append(el("h2", t("llm.server_" + backend)));
+      card.append(el("small", c.url));
+      const check = el("button", t("llm.check"));
+      check.type = "button";
+      check.addEventListener("click", () => checkAddress(backend, c.url, check));
+      card.append(check);
+      box.append(card);
+    }
+    if (!servers.some((s) => s.reachable)) {
+      if (servers.length > 0) box.append(el("p", t("llm.detected_none"), "muted"));
       return;
     }
-    for (const s of r.data.servers) {
+    for (const s of servers) {
       const card = el("div", undefined, "server");
       card.append(el("h2", t("llm.server_" + s.backend)));
       card.append(el("small", s.url));
       if (!s.reachable) {
         card.append(el("p", t("llm.not_running"), "muted"));
+      } else if (alreadyInUse(s.backend, s.url)) {
+        card.append(el("p", t("llm.in_use", { model: choices[s.backend].model || "-" }), "muted"));
       } else {
         if (s.models.length === 0) card.append(el("p", t("llm.no_models"), "muted"));
         const use = el("button", t("llm.select"), "primary");
@@ -267,7 +322,14 @@
     $("#select-target").textContent = t("llm.server_" + target.backend) + " · " + target.url;
     const sel = $("#model-select");
     const input = $("#model-input");
-    if (target.models.length > 0) {
+    const fixed = state.llm.choices[target.backend].model;
+    $("#model-field").hidden = fixed !== null;
+    $("#model-fixed").hidden = fixed === null;
+    if (fixed !== null) {
+      $("#model-fixed").textContent = t("llm.model_fixed", { model: fixed || "-" });
+      sel.hidden = true;
+      input.value = fixed; // what selectTarget sends
+    } else if (target.models.length > 0) {
       sel.replaceChildren(
         ...target.models.map((m) => {
           const o = el("option", m);
@@ -289,12 +351,12 @@
     $("#select-form").scrollIntoView();
   }
 
-  async function checkCustom(form, button) {
-    const body = {
-      backend: form.backend.value,
-      url: form.url.value.trim(),
-      lang: state.lang,
-    };
+  function checkCustom(form, button) {
+    return checkAddress(form.backend.value, form.url.value.trim(), button);
+  }
+
+  async function checkAddress(backend, url, button) {
+    const body = { backend, url, lang: state.lang };
     await busy(button, async () => {
       $("#confirm-form").hidden = true;
       $("#blocked").hidden = true;
@@ -320,6 +382,7 @@
       $("#confirm-form").hidden = false;
       return;
     }
+    if (alreadyInUse(result.backend, result.url)) return;
     const m = await api("POST", "/api/llm/models", {
       backend: result.backend,
       url: result.url,
@@ -397,17 +460,34 @@
   }
 
   async function showHome() {
+    state.completed = true;
     const llm = await api("GET", "/api/llm");
     $("#home-intro").textContent = t("home.intro", { node: state.node });
     if (llm.ok) {
       const e = llm.data.effective;
       $("#home-engine").textContent = t("home.engine", { backend: e.backend, model: e.model || "-" });
+      const by = llm.data.in_use_locked_by;
+      $("#home-fixed").textContent = t("home.fixed", { keys: by.join(", ") });
+      $("#home-fixed").hidden = by.length === 0;
     }
+    $("#change-engine").textContent =
+      llm.ok && !llm.data.can_change ? t("home.engine_details") : t("home.change_engine");
+    $("#home-menu").open = false;
     show("home");
     await loadChat();
   }
 
   // ---- Chat (one conversation, streamed answers) ---------------------------------------
+
+  // Follow the answer, unless the owner scrolled up to read.
+  function nearBottom() {
+    const d = document.documentElement;
+    return d.scrollHeight - d.clientHeight - d.scrollTop < 120;
+  }
+
+  function scrollDown() {
+    window.scrollTo(0, document.documentElement.scrollHeight);
+  }
 
   function chatBubble(role, text) {
     const box = el("div", undefined, "msg " + role);
@@ -436,11 +516,14 @@
     const available = r.ok;
     $("#chat").hidden = !available;
     $("#chat-new").hidden = !available;
+    $("#chat-title").hidden = !available;
+    $("#home-title").hidden = available;
     if (!available) return;
     $("#chat-log").replaceChildren();
     for (const m of r.data.messages) chatBubble(m.role, m.content);
     $("#chat-empty").hidden = r.data.messages.length > 0;
     chatStatus("");
+    if (r.data.messages.length > 0) scrollDown();
   }
 
   async function newChat(button) {
@@ -463,6 +546,7 @@
     const answer = chatBubble("assistant", "");
     input.value = "";
     chatStatus(t("chat.thinking"));
+    scrollDown();
     let failed = null;
     let done = null;
     try {
@@ -498,8 +582,10 @@
             if (!line) continue;
             const ev = JSON.parse(line);
             if (ev.type === "delta") {
+              const follow = nearBottom();
               answer.textContent += ev.text;
               chatStatus("");
+              if (follow) scrollDown();
             } else if (ev.type === "done") {
               done = ev;
             } else if (ev.type === "error") {
@@ -517,7 +603,9 @@
     }
     if (done) {
       const first = done.first_token_seconds === null ? "-" : done.first_token_seconds;
+      const follow = nearBottom();
       chatStatus(done.truncated ? t("chat.truncated") : t("chat.stats", { seconds: done.seconds, first }));
+      if (follow) scrollDown();
       return;
     }
     if (failed && failed.stopped) {
@@ -614,6 +702,10 @@
     on("#summary-back", "click", () => show("test"));
     on("#finish", "click", (ev) => finish(ev.target));
     on("#change-engine", "click", () => showLLM());
+    on("#llm-back", "click", () => showHome());
+    document.addEventListener("click", (ev) => {
+      if (!$("#home-menu").contains(ev.target)) $("#home-menu").open = false;
+    });
 
     on("#chat-form", "submit", (ev) => {
       ev.preventDefault();
@@ -629,7 +721,10 @@
     on("#chat-stop", "click", () => {
       if (state.chatAbort) state.chatAbort.abort();
     });
-    on("#chat-new", "click", (ev) => newChat(ev.target));
+    on("#chat-new", "click", (ev) => {
+      $("#home-menu").open = false;
+      newChat(ev.target);
+    });
   }
 
   document.addEventListener("DOMContentLoaded", () => {
