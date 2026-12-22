@@ -476,6 +476,27 @@ def test_engine_fixed_completely(tmp_path: Path, profile: ProfileStore) -> None:
     assert state["can_change"] is False
 
 
+@pytest.mark.trio
+async def test_wizard_finishes_with_a_completely_fixed_lan_engine(
+    tmp_path: Path, profile: ProfileStore
+) -> None:
+    # The step is not skipped: it is where the owner accepts the LAN address,
+    # without which the endpoint guard refuses every request.
+    url = "http://gpu.lan:8080/v1"
+    s = plain_settings(
+        tmp_path, llm_backend="openai_compat", openai_compat_url=url, openai_compat_model="m"
+    )
+    svc = make_service(s, profile)
+    answer_all(svc)
+    with pytest.raises(WizardError) as ei:
+        await svc.complete()
+    assert ei.value.code == "llm_not_selected"
+    assert (await svc.check("openai_compat", url, "it"))["status"] == "needs_confirmation"
+    await svc.confirm("openai_compat", url, "it", True)
+    await svc.select("openai_compat", url, "m")
+    assert (await svc.complete())["completed"] is True
+
+
 def test_fixed_setting_of_another_engine_is_not_about_the_one_in_use(
     tmp_path: Path, profile: ProfileStore
 ) -> None:
