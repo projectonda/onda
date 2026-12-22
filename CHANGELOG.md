@@ -8,6 +8,11 @@ entry that talks about removing existing behavior should be very rare.
 
 ### Changed
 
+* **Automatic PR review: no more empty or skipped reviews**
+  (`.github/workflows/pr-review.yml`, `.pr_agent.toml`, `docs/pr-review.md`):
+  higher output limit for the cheaper model, V4 Pro when a model gives no
+  answer, more time for the job, and a merge of `main` no longer hides a
+  failed review.
 * **.deb: peer-to-peer network off by default** until v0.4
   (`packaging/deb/onda.env`, `docs/packaging.md`): `ONDA_HOST=127.0.0.1` and
   `ONDA_ENABLE_MDNS=false`. The identity is still created; the web UI stays on

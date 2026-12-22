@@ -10,8 +10,8 @@
 #   used). Dependabot PRs are skipped too: they get no Actions secrets.
 # - The model and the reviewer's instructions are in .pr_agent.toml, which
 #   PR-Agent reads from the default branch.
-# - The reviewer's comments are suggestions for the author, not checks:
-#   this job does not gate merging.
+# - The reviewer's comments are suggestions for the author and do not gate
+#   merging. The job does: it is a required check, so the review must run.
 # Docs: docs/pr-review.md.
 name: PR review
 
@@ -37,8 +37,10 @@ jobs:
     timeout-minutes: 5
     permissions:
       pull-requests: read
+      checks: read
     outputs:
       docs_only: ${{ steps.files.outputs.docs_only }}
+      previous_reviewed: ${{ steps.previous.outputs.reviewed }}
     steps:
       - name: Does the PR change only documentation?
         id: files
@@ -56,6 +58,23 @@ jobs:
             docs_only=true
           fi
           echo "docs_only=$docs_only" | tee -a "$GITHUB_OUTPUT"
+      # A push that only merges main brings nothing new to review, but it must
+      # not turn a failed or cancelled review green (it happened on #51).
+      - name: Did the review of the previous commit succeed?
+        id: previous
+        if: github.event.action == 'synchronize'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          BEFORE: ${{ github.event.before }}
+        # Any doubt, an error included, means "no": then the review runs.
+        run: |
+          conclusion=$(gh api "repos/$REPO/commits/$BEFORE/check-runs?check_name=review" \
+            --jq '[.check_runs[] | select(.app.slug == "github-actions")] | max_by(.id) | .conclusion') || conclusion=unknown
+          reviewed=false
+          [ "$conclusion" != success ] || reviewed=true
+          echo "previous review: $conclusion"
+          echo "reviewed=$reviewed" | tee -a "$GITHUB_OUTPUT"
 
   review:
     needs: changes
@@ -66,7 +85,9 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # The cheaper model has taken up to 15 minutes to run out of tokens; the
+    # fallback needs time after that.
+    timeout-minutes: 45
     permissions:
       contents: read
       pull-requests: write
@@ -87,6 +108,10 @@ jobs:
           github_action_config.auto_improve: "false"
           # New pushes: review again (the review comment is updated in place).
           github_action_config.handle_push_trigger: "true"
+          # Merges of main are skipped only if the commit before was reviewed.
+          github_action_config.push_trigger_ignore_merge_commits: ${{ needs.changes.outputs.previous_reviewed == 'true' }}
           # A cheaper model than the first review. It is an argument of the
           # command because .pr_agent.toml overrides environment variables.
-          github_action_config.push_commands: '["/review --config.model=openrouter/deepseek/deepseek-v4-flash-0731"]'
+          # max_tokens: this model reasons at length, and without an explicit
+          # limit it sometimes ran out before writing the answer.
+          github_action_config.push_commands: '["/review --config.model=openrouter/deepseek/deepseek-v4-flash-0731 --openrouter.max_tokens=131072"]'

@@ -3,7 +3,8 @@
 Every pull request from this repository gets an automatic review by
 [PR-Agent](https://github.com/The-PR-Agent/pr-agent), using a model through
 OpenRouter. The review is one comment on the PR, updated on every push. It is
-a set of suggestions for the author, not a check: it does not block merging.
+a set of suggestions for the author: findings do not block merging. The `review`
+job itself is a required check, so a review that fails to run does.
 
 | File | |
 |---|---|
@@ -41,6 +42,29 @@ a set of suggestions for the author, not a check: it does not block merging.
   Known limit: a PR opened with documentation only that gets code in a later
   push has its first review from the cheaper model.
 
+## When the model gives no answer
+
+DeepSeek V4 Flash sometimes spent all its output tokens on reasoning and
+answered with nothing (`finish_reason: length`; #45 and twice on #51). The
+job then fails, and `review` is a required check.
+
+- **Explicit output limit** for the reviews after a push: 131072 tokens
+  (`--openrouter.max_tokens`), instead of the provider's default, which we
+  do not know. It also applies to the fallback in that run.
+- **Fallback:** if a model fails or answers with nothing, V4 Pro is asked
+  (`fallback_models`). It costs more, only in those cases. If the first
+  review, already V4 Pro, fails, it is tried once more.
+- **45 minutes for the job** instead of 15: the failed reviews took 9 to 15
+  minutes, which left no time for the fallback.
+- **A merge of `main` is skipped only if the review of the commit before it
+  succeeded.** PR-Agent skips every such push by default, and the job ends
+  green: on #51 this hid a failed review. The `changes` job now reads the
+  previous result; if it cannot, the review runs.
+
+Alternatives considered: reviewing every merge of `main` (simpler, but pays
+for a review of the same code each time); V4 Pro for every review (no empty
+answers seen so far, but it costs about ten times as much).
+
 ## Changing the model
 
 The model of the first review is one line in `.pr_agent.toml`:
@@ -53,7 +77,7 @@ model = "openrouter/deepseek/deepseek-v4-pro"
 The model of the reviews after a push is in `.github/workflows/pr-review.yml`:
 
 ```yaml
-github_action_config.push_commands: '["/review --config.model=openrouter/deepseek/deepseek-v4-flash-0731"]'
+github_action_config.push_commands: '["/review --config.model=openrouter/deepseek/deepseek-v4-flash-0731 --openrouter.max_tokens=131072"]'
 ```
 
 It is an argument of the command because PR-Agent applies `.pr_agent.toml`
@@ -61,14 +85,15 @@ after the environment, so an environment variable would have no effect. A
 change here takes effect in the PR that makes it.
 
 Any OpenRouter model id works with the `openrouter/` prefix; PR-Agent asks
-OpenRouter for the model's context size. `fallback_models` is empty because
+OpenRouter for the model's context size. `fallback_models` must stay set:
 PR-Agent's default fallback is an OpenAI model we have no key for. The file
 is read from the default branch, so a change takes effect once merged.
 
 ## Security
 
 - **Permissions:** the workflow has none by default; the job gets only
-  `contents: read` and `pull-requests: write`.
+  `contents: read` and `pull-requests: write` (`changes`: only reads the PR and
+  the check results).
 - **No secrets for fork PRs:** the job runs only when the PR branch is in
   this repository. `pull_request_target` (which would give fork PRs the
   secret) is not used. Dependabot PRs are skipped: they do not receive
