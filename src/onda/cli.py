@@ -14,6 +14,7 @@ on the same laptop, as the spec demo requires.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Annotated, TypeVar
 
 import trio
@@ -360,6 +361,30 @@ def init(
         raise typer.Exit(code=1)
     ident = Identity.load_or_create(name=settings.name, path=settings.identity_path)
     typer.echo(f"created {ident.did} at {settings.identity_path}")
+
+
+@app.command(
+    help="Remove an Onda installed with the one-command installer. Your data stays "
+    "unless you ask to delete it (v0.3)."
+)
+def uninstall(
+    delete_data: Annotated[
+        bool,
+        typer.Option("--delete-data", help="Also delete identity and memory, for ever."),
+    ] = False,
+) -> None:
+    from . import local_install
+
+    try:
+        local_install.uninstall(
+            local_install.Paths(Path.home()),
+            delete_data=delete_data,
+            confirm_name=lambda text: str(typer.prompt(text, default="", show_default=False)),
+            say=typer.echo,
+        )
+    except local_install.InstallError as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(code=1) from exc
 
 
 def main() -> None:
