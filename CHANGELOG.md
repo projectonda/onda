@@ -8,6 +8,11 @@ entry that talks about removing existing behavior should be very rare.
 
 ### Changed
 
+* **.deb: peer-to-peer network off by default** until v0.4
+  (`packaging/deb/onda.env`, `docs/packaging.md`): `ONDA_HOST=127.0.0.1` and
+  `ONDA_ENABLE_MDNS=false`. The identity is still created; the web UI stays on
+  the LAN. An unedited `onda.env` is replaced on upgrade, which turns the
+  network off there too.
 * **Chat page after the first real test** (`src/onda/web/`,
   `docs/v0.3-chat.md`): the conversation comes first, with engine and "New
   conversation" in a menu; an engine fixed by a flag or `ONDA_*` variable is
