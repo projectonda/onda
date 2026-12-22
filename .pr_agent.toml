@@ -6,8 +6,11 @@
 # The model, through OpenRouter. To try another one, change this line, e.g.
 # model = "openrouter/qwen/qwen3-coder"
 model = "openrouter/deepseek/deepseek-v4-pro"
-# No fallback: PR-Agent's default fallback is an OpenAI model we have no key for.
-fallback_models = []
+# Used when the model above, or the cheaper one of the reviews after a push,
+# fails or answers with nothing. Not empty by accident: PR-Agent's default
+# fallback is an OpenAI model we have no key for. It must be set here: PR-Agent
+# refuses it as an argument of the command.
+fallback_models = ["openrouter/deepseek/deepseek-v4-pro"]
 publish_output_progress = false
 
 [pr_reviewer]
