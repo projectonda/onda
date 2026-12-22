@@ -15,6 +15,7 @@
     node: "",
     target: null, // {backend, url, models}
     llm: null, // last GET /api/llm
+    interviewOpen: false, // some interview questions have no answer yet
     completed: false, // the wizard was finished: the engine page can go back
     chatAbort: null, // AbortController of the answer being streamed
   };
@@ -135,6 +136,7 @@
   // ---- Routing ------------------------------------------------------------------
 
   async function start() {
+    takeSetupCode();
     const resp = await fetch("/static/i18n.json", { credentials: "same-origin" });
     state.texts = await resp.json();
     const saved = storedLang();
@@ -149,11 +151,22 @@
     return route();
   }
 
+  // The installer opens the page with the setup code in the address, after
+  // "#": browsers never send that part to the server. It is removed at once,
+  // so the code does not stay in the address bar or in the history.
+  function takeSetupCode() {
+    const m = /^#setup=([A-Za-z0-9-]{1,32})$/.exec(location.hash);
+    if (!m) return;
+    history.replaceState(null, "", location.pathname + location.search);
+    $("#setup-form").setup_code.value = m[1];
+  }
+
   async function route() {
     const w = await api("GET", "/api/wizard");
     if (!w.ok) return showError(w.data);
     state.completed = w.data.completed;
-    if (!w.data.interview_complete) return showInterview();
+    state.interviewOpen = !w.data.interview_complete;
+    if (state.interviewOpen && !w.data.interview_later) return showInterview();
     if (!w.data.llm_selected) return showLLM();
     if (!w.data.completed) return w.data.llm_tested ? showSummary() : show("test");
     return showHome();
@@ -194,6 +207,14 @@
     $("#q-skip").hidden = next.required;
     show("interview");
     (next.kind === "choice" ? choice : text).focus();
+  }
+
+  async function postponeInterview(button) {
+    await busy(button, async () => {
+      const r = await api("POST", "/api/interview/later", {});
+      if (!r.ok) return showError(r.data);
+      return route();
+    });
   }
 
   async function answer(value, button) {
@@ -473,6 +494,8 @@
     $("#change-engine").textContent =
       llm.ok && !llm.data.can_change ? t("home.engine_details") : t("home.change_engine");
     $("#home-menu").open = false;
+    $("#open-interview").hidden = !state.interviewOpen;
+    $("#interview-invite").hidden = !state.interviewOpen; // loadChat hides it in a conversation
     show("home");
     await loadChat();
   }
@@ -522,6 +545,7 @@
     $("#chat-log").replaceChildren();
     for (const m of r.data.messages) chatBubble(m.role, m.content);
     $("#chat-empty").hidden = r.data.messages.length > 0;
+    if (r.data.messages.length > 0) $("#interview-invite").hidden = true;
     chatStatus("");
     if (r.data.messages.length > 0) scrollDown();
   }
@@ -545,6 +569,7 @@
     const question = chatBubble("user", message).parentNode;
     const answer = chatBubble("assistant", "");
     input.value = "";
+    $("#interview-invite").hidden = true;
     chatStatus(t("chat.thinking"));
     scrollDown();
     let failed = null;
@@ -681,6 +706,11 @@
       answer(value, ev.target.querySelector("button.primary"));
     });
     on("#q-skip", "click", (ev) => answer(null, ev.target));
+    on("#q-later", "click", (ev) => postponeInterview(ev.target));
+    on("#open-interview", "click", () => showInterview());
+    on("#invite-interview", "click", () => showInterview());
+    // The link opened in a tab that already shows this page.
+    window.addEventListener("hashchange", takeSetupCode);
 
     on("#detect", "click", (ev) => busy(ev.target, detect));
     on("#custom-form", "submit", (ev) => {
