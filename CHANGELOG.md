@@ -36,6 +36,11 @@ entry that talks about removing existing behavior should be very rare.
 
 ### Added
 
+* **Release files for the one-command installer** (`packaging/release/`,
+  `.github/workflows/release.yml`, `docs/release.md`): wheels for the
+  dependencies that have none (Intel Mac included), one lock file with hashes
+  per system, checksums and a build attestation. Nothing is published
+  automatically.
 * **Minimal chat in the web UI** (v0.3, before the installer; decision 1a of
   `docs/v0.3-installer.md`; `src/onda/web/chat.py`, `docs/v0.3-chat.md`):
   after the wizard, the home page is a chat with the chosen engine, answered
