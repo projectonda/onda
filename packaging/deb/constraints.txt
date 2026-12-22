@@ -2,10 +2,10 @@
 # Generated from the dev venv where the test suite (incl. golden tests)
 # passes; regenerate deliberately when bumping a dependency.
 # Packages not listed here (e.g. Linux-only transitive deps) resolve freely.
-aioquic==1.3.0
+aioquic==1.9.3
 annotated-doc==0.0.4
 annotated-types==0.7.0
-anyio==4.13.0
+anyio==4.16.0
 argon2-cffi==25.1.0
 argon2-cffi-bindings==26.2.0
 async-generator==1.10
@@ -60,7 +60,7 @@ pydantic==2.13.4
 pydantic-core==2.46.4
 pydantic-settings==2.14.1
 pygments==2.20.0
-pylsqpack==0.3.24
+pylsqpack==1.2.1
 pynacl==1.6.2
 pyopenssl==26.5.1
 python-baseconv==1.2.2
@@ -81,7 +81,7 @@ trio-websocket==0.12.2
 typer==0.25.1
 types-protobuf==7.34.1.20260508
 types-requests==2.33.0.20260508
-typing-extensions==4.15.0
+typing-extensions==4.16.0
 typing-inspection==0.4.2
 u-msgpack-python==2.8.0
 urllib3==2.7.0
