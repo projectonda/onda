@@ -154,7 +154,25 @@
       <h1 data-i18n="home.title"></h1>
       <p id="home-intro"></p>
       <p id="home-engine" class="muted"></p>
-      <button type="button" id="change-engine" data-i18n="home.change_engine"></button>
+      <div class="row">
+        <button type="button" id="change-engine" data-i18n="home.change_engine"></button>
+        <button type="button" id="chat-new" data-i18n="chat.new" hidden></button>
+      </div>
+
+      <div id="chat" hidden>
+        <p id="chat-empty" class="muted" data-i18n="chat.empty"></p>
+        <div id="chat-log" class="chat-log" aria-live="polite"></div>
+        <p id="chat-status" class="muted" hidden></p>
+        <form id="chat-form" class="stack">
+          <label><span data-i18n="chat.label"></span>
+            <textarea id="chat-input" name="message" rows="3" maxlength="8000" required></textarea>
+          </label>
+          <div class="row">
+            <button type="button" id="chat-stop" data-i18n="chat.stop" hidden></button>
+            <button id="chat-send" class="primary" data-i18n="chat.send"></button>
+          </div>
+        </form>
+      </div>
     </section>
   </main>
 </body>

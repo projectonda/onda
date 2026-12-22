@@ -21,6 +21,7 @@ from ..config import OndaSettings
 from ..log import get_logger
 from .app import WebContext, build_app
 from .auth import Authenticator, AuthStore, LoginThrottle, format_setup_code
+from .chat import ChatService
 from .wizard import WizardService
 
 log = get_logger(__name__)
@@ -38,9 +39,11 @@ class WebUI:
         hasher: PasswordHasher | None = None,
         clock: Callable[[], float] = time.time,
         wizard: WizardService | None = None,
+        chat: ChatService | None = None,
     ) -> None:
         self.settings = settings
         self.wizard = wizard
+        self.chat = chat
         self.store = AuthStore(settings.auth_path)
         self.auth = Authenticator(self.store, node_name=settings.name, hasher=hasher, clock=clock)
         self.throttle = LoginThrottle()
@@ -53,6 +56,7 @@ class WebUI:
                 session_idle_s=settings.web_session_idle_s,
                 clock=clock,
                 wizard=wizard,
+                chat=chat,
             ),
             allowed_hosts=frozenset(h.strip().rstrip(".").lower() for h in settings.web_allowed_hosts),
         )

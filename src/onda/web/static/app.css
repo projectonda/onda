@@ -82,3 +82,8 @@ details { margin: 16px 0; }
 summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
 blockquote { margin: 8px 0; padding: 8px 12px; border-left: 4px solid var(--line); background: var(--card); white-space: pre-wrap; }
 ul { padding-left: 1.2rem; }
+.chat-log { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; }
+.msg { padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg.user { align-self: flex-end; max-width: 90%; background: var(--bg); }
+.msg.assistant { align-self: flex-start; max-width: 100%; }
+.msg .who { display: block; font-size: 0.8rem; font-weight: 600; color: var(--muted); }

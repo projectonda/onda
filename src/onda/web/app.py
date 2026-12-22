@@ -24,6 +24,14 @@ Wizard (part 2; logged in, only when the node passes a WizardService):
   POST /api/llm/select          {backend, url, model}
   POST /api/llm/test            {lang}
 
+Minimal chat (v0.3, before the installer; logged in, only when the node
+passes a ChatService):
+
+  GET  /api/chat                the conversation
+  POST /api/chat                {message, lang}: the answer as NDJSON lines,
+                                {"type": "delta"|"done"|"error", ...}
+  POST /api/chat/reset          start a new conversation
+
 Pages: GET / (the single page) and GET /static/<file> for a fixed list of
 files shipped in the package (no directory serving, no external resource).
 
@@ -41,7 +49,7 @@ import ipaddress
 import json
 import math
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from importlib import resources
 from typing import Any
@@ -50,7 +58,7 @@ from urllib.parse import urlsplit
 from starlette.applications import Starlette
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.requests import Request
-from starlette.responses import JSONResponse, Response
+from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -60,10 +68,14 @@ from .auth import (
     PasswordRejected,
     SetupError,
 )
+from .chat import ChatError, ChatService
 from .wizard import WizardError, WizardService
 
 SESSION_COOKIE = "onda_session"
 MAX_BODY_BYTES = 16 * 1024
+# A chat message may be up to 8000 characters; JSON escaping can grow that
+# several times (\uXXXX), so its body limit is larger.
+CHAT_MAX_BODY_BYTES = 64 * 1024
 
 SECURITY_HEADERS: dict[str, str] = {
     "content-security-policy": (
@@ -175,14 +187,14 @@ class _BadRequest(Exception):
         self.code = code
 
 
-async def _read_json(request: Request) -> dict[str, Any]:
+async def _read_json(request: Request, limit: int = MAX_BODY_BYTES) -> dict[str, Any]:
     declared = request.headers.get("content-length")
-    if declared is not None and (not declared.isdigit() or int(declared) > MAX_BODY_BYTES):
+    if declared is not None and (not declared.isdigit() or int(declared) > limit):
         raise _BadRequest(413, "body_too_large")
     body = b""
     async for chunk in request.stream():
         body += chunk
-        if len(body) > MAX_BODY_BYTES:
+        if len(body) > limit:
             raise _BadRequest(413, "body_too_large")
     try:
         data = json.loads(body or b"{}")
@@ -210,6 +222,7 @@ class WebContext:
     session_idle_s: float
     clock: Callable[[], float] = time.time
     wizard: WizardService | None = None  # v0.3 part 2: None = wizard routes answer 503
+    chat: ChatService | None = None  # v0.3 minimal chat: None = chat routes answer 503
 
 
 # Static files: a fixed list, read from the package at startup.
@@ -397,6 +410,45 @@ def build_app(ctx: WebContext, *, allowed_hosts: frozenset[str] = frozenset()) -
         data = await _read_json(r)
         return await w.test(data.get("lang"))
 
+    # ---- Minimal chat ---------------------------------------------------------
+
+    def chat_endpoint(fn: Callable[[ChatService, Request], Awaitable[Response]]) -> Handler:
+        async def wrapped(request: Request) -> Response:
+            if not logged_in(request):
+                return _error(401, "not_logged_in")
+            if ctx.chat is None:
+                return _error(503, "chat_unavailable")
+            try:
+                return await fn(ctx.chat, request)
+            except _BadRequest as exc:
+                return _error(exc.status, exc.code)
+            except ChatError as exc:
+                return _error(exc.status, exc.code)
+
+        return wrapped
+
+    async def chat_state(c: ChatService, _r: Request) -> Response:
+        return JSONResponse(c.state())
+
+    async def chat_reset(c: ChatService, _r: Request) -> Response:
+        return JSONResponse(c.reset())
+
+    async def chat_send(c: ChatService, r: Request) -> Response:
+        data = await _read_json(r, CHAT_MAX_BODY_BYTES)
+        turn = c.begin(data.get("message"), data.get("lang"))
+
+        async def lines() -> AsyncIterator[bytes]:
+            async for event in turn.run():
+                yield (json.dumps(event, ensure_ascii=False) + "\n").encode("utf-8")
+
+        # NDJSON, read by the page with fetch() and a stream reader.
+        # x-accel-buffering: no tells a reverse proxy, if any, not to buffer.
+        return StreamingResponse(
+            lines(),
+            media_type="application/x-ndjson",
+            headers={"x-accel-buffering": "no"},
+        )
+
     # ---- Pages ----------------------------------------------------------------
 
     static = load_static()
@@ -432,6 +484,9 @@ def build_app(ctx: WebContext, *, allowed_hosts: frozenset[str] = frozenset()) -
         Route("/api/llm/models", wizard_endpoint(llm_models), methods=["POST"]),
         Route("/api/llm/select", wizard_endpoint(llm_select), methods=["POST"]),
         Route("/api/llm/test", wizard_endpoint(llm_test), methods=["POST"]),
+        Route("/api/chat", chat_endpoint(chat_state), methods=["GET"]),
+        Route("/api/chat", chat_endpoint(chat_send), methods=["POST"]),
+        Route("/api/chat/reset", chat_endpoint(chat_reset), methods=["POST"]),
         Route("/api/status", json_endpoint(status), methods=["GET"]),
         Route("/api/setup", json_endpoint(setup), methods=["POST"]),
         Route("/api/login", json_endpoint(login), methods=["POST"]),
@@ -444,6 +499,7 @@ def build_app(ctx: WebContext, *, allowed_hosts: frozenset[str] = frozenset()) -
 
 
 __all__ = [
+    "CHAT_MAX_BODY_BYTES",
     "MAX_BODY_BYTES",
     "SECURITY_HEADERS",
     "SESSION_COOKIE",

@@ -36,6 +36,16 @@ entry that talks about removing existing behavior should be very rare.
 
 ### Added
 
+* **Minimal chat in the web UI** (v0.3, before the installer; decision 1a of
+  `docs/v0.3-installer.md`; `src/onda/web/chat.py`, `docs/v0.3-chat.md`):
+  after the wizard, the home page is a chat with the chosen engine, answered
+  in streaming (NDJSON over `POST /api/chat`, behind the login). One
+  conversation kept in RAM, nothing written to disk, no memory or profile in
+  the prompt yet (M3). New `LLMBackend.stream_chat` (default built on
+  `complete`, so v0.2 backends keep working; Ollama and OpenAI-compatible
+  servers stream, with the endpoint guard before every request and size
+  limits). New settings `ONDA_WEB_CHAT_ENABLED` (default on, only with the
+  web UI) and `ONDA_WEB_CHAT_MAX_TOKENS` (1024).
 * **First-boot wizard in the web UI** (v0.3 M2 web part 2,
   `src/onda/web/wizard.py`, `src/onda/web/static/`, `src/onda/wizard_config.py`,
   `docs/v0.3-m2-web.md`): from the phone, after the setup code and the
