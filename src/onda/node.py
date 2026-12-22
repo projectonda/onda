@@ -413,6 +413,7 @@ class Node:
             raise RuntimeError(
                 f"web_enabled=true needs the web extra: pip install 'onda[web]' ({exc})"
             ) from exc
+        from .web.chat import ChatService
         from .web.wizard import WizardService
 
         wizard = WizardService(
@@ -421,7 +422,14 @@ class Node:
             interview=self.interview,
             on_settings=self._apply_wizard_settings,
         )
-        return WebUI(self.settings, wizard=wizard)
+        # Callables, not values: a new engine chosen in the wizard replaces
+        # self.llm and self.settings, and the next chat message must use it.
+        chat = (
+            ChatService(backend=lambda: self.llm, settings=lambda: self.settings)
+            if self.settings.web_chat_enabled
+            else None
+        )
+        return WebUI(self.settings, wizard=wizard, chat=chat)
 
     def _apply_wizard_settings(self, settings: OndaSettings) -> None:
         """The wizard changed the LLM choice: swap the backend, no restart."""

@@ -1,4 +1,5 @@
-// Onda web UI: first access, login and the first-boot wizard (v0.3).
+// Onda web UI: first access, login, the first-boot wizard and the minimal
+// chat (v0.3).
 // Plain JavaScript, no build step, no external resource. Every text coming
 // from the server or the user is inserted with textContent, never as HTML.
 "use strict";
@@ -13,6 +14,7 @@
     screen: "loading",
     node: "",
     target: null, // {backend, url, models}
+    chatAbort: null, // AbortController of the answer being streamed
   };
 
   // ---- Language ---------------------------------------------------------------
@@ -402,6 +404,133 @@
       $("#home-engine").textContent = t("home.engine", { backend: e.backend, model: e.model || "-" });
     }
     show("home");
+    await loadChat();
+  }
+
+  // ---- Chat (one conversation, streamed answers) ---------------------------------------
+
+  function chatBubble(role, text) {
+    const box = el("div", undefined, "msg " + role);
+    box.append(el("span", t(role === "user" ? "chat.you" : "chat.onda"), "who"));
+    const body = el("span", text);
+    box.append(body);
+    $("#chat-log").append(box);
+    $("#chat-empty").hidden = true;
+    return body;
+  }
+
+  function chatStatus(text) {
+    $("#chat-status").textContent = text || "";
+    $("#chat-status").hidden = !text;
+  }
+
+  function chatStreaming(on) {
+    $("#chat-send").disabled = on;
+    $("#chat-stop").hidden = !on;
+    $("#chat-new").disabled = on;
+  }
+
+  async function loadChat() {
+    if (state.chatAbort) return; // an answer is streaming into the page
+    const r = await api("GET", "/api/chat");
+    const available = r.ok;
+    $("#chat").hidden = !available;
+    $("#chat-new").hidden = !available;
+    if (!available) return;
+    $("#chat-log").replaceChildren();
+    for (const m of r.data.messages) chatBubble(m.role, m.content);
+    $("#chat-empty").hidden = r.data.messages.length > 0;
+    chatStatus("");
+  }
+
+  async function newChat(button) {
+    await busy(button, async () => {
+      const r = await api("POST", "/api/chat/reset", {});
+      if (!r.ok) return showError(r.data);
+      return loadChat();
+    });
+  }
+
+  async function sendChat() {
+    const input = $("#chat-input");
+    const message = input.value.trim();
+    if (!message || state.chatAbort) return;
+    clearError();
+    const controller = new AbortController();
+    state.chatAbort = controller;
+    chatStreaming(true);
+    const question = chatBubble("user", message).parentNode;
+    const answer = chatBubble("assistant", "");
+    input.value = "";
+    chatStatus(t("chat.thinking"));
+    let failed = null;
+    let done = null;
+    try {
+      const resp = await fetch("/api/chat", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message, lang: state.lang }),
+        signal: controller.signal,
+      });
+      if (!resp.ok) {
+        let data = {};
+        try {
+          data = await resp.json();
+        } catch (e) {
+          data = {};
+        }
+        if (resp.status === 401) show("login");
+        failed = data.error ? data : { error: "generic" };
+      } else {
+        // NDJSON: one event per line; a line may arrive in several chunks.
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let buf = "";
+        for (;;) {
+          const { value, done: end } = await reader.read();
+          if (end) break;
+          buf += decoder.decode(value, { stream: true });
+          let cut;
+          while ((cut = buf.indexOf("\n")) >= 0) {
+            const line = buf.slice(0, cut).trim();
+            buf = buf.slice(cut + 1);
+            if (!line) continue;
+            const ev = JSON.parse(line);
+            if (ev.type === "delta") {
+              answer.textContent += ev.text;
+              chatStatus("");
+            } else if (ev.type === "done") {
+              done = ev;
+            } else if (ev.type === "error") {
+              failed = ev;
+            }
+          }
+        }
+        if (!done && !failed) failed = { error: "network" };
+      }
+    } catch (e) {
+      failed = e && e.name === "AbortError" ? { stopped: true } : { error: "network" };
+    } finally {
+      state.chatAbort = null;
+      chatStreaming(false);
+    }
+    if (done) {
+      const first = done.first_token_seconds === null ? "-" : done.first_token_seconds;
+      chatStatus(done.truncated ? t("chat.truncated") : t("chat.stats", { seconds: done.seconds, first }));
+      return;
+    }
+    if (failed && failed.stopped) {
+      chatStatus(t("chat.stopped"));
+      return;
+    }
+    // Not stored by the node: take the bubbles away and give the text back.
+    question.remove();
+    answer.parentNode.remove();
+    if (!input.value) input.value = message;
+    $("#chat-empty").hidden = $("#chat-log").children.length > 0;
+    chatStatus("");
+    showError(failed);
   }
 
   // ---- Events -------------------------------------------------------------------------
@@ -485,6 +614,22 @@
     on("#summary-back", "click", () => show("test"));
     on("#finish", "click", (ev) => finish(ev.target));
     on("#change-engine", "click", () => showLLM());
+
+    on("#chat-form", "submit", (ev) => {
+      ev.preventDefault();
+      sendChat();
+    });
+    on("#chat-input", "keydown", (ev) => {
+      // Ctrl/Cmd+Enter sends; Enter alone is a new line (phones have no Ctrl).
+      if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) {
+        ev.preventDefault();
+        sendChat();
+      }
+    });
+    on("#chat-stop", "click", () => {
+      if (state.chatAbort) state.chatAbort.abort();
+    });
+    on("#chat-new", "click", (ev) => newChat(ev.target));
   }
 
   document.addEventListener("DOMContentLoaded", () => {

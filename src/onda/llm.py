@@ -4,6 +4,10 @@ v0.3 adds `openai_compat` (any OpenAI-compatible server) and the endpoint
 guard from `llm_guard.py`: always on for `openai_compat`, on for Ollama
 only when `enforce_local_llm` is set.
 
+v0.3 (minimal chat) adds `stream_chat`: a whole conversation in, the answer
+out piece by piece. It is a regular method with a default (one piece, built
+on `complete`), so backends written for v0.2 keep working unchanged.
+
 The `echo` backend is gated behind `OndaSettings.llm_backend = 'echo'` and
 exists so CI and integration tests can run end-to-end without requiring a
 real Ollama process. It is the canonical example of the ADD-ONLY discipline:
@@ -13,7 +17,9 @@ both backends ship, neither is ever ripped out, and consumers pick via flag.
 from __future__ import annotations
 
 import asyncio
+import json
 from abc import ABC, abstractmethod
+from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from typing import Any
 
 import anyio
@@ -64,10 +70,41 @@ def build_prompt(
 
 # ---- Backend interface ----------------------------------------------------
 
+# One turn of a conversation: {"role": "user" | "assistant", "content": str}.
+ChatMessage = dict[str, str]
+
+# Streaming limits: a local server sends a few bytes per token; these only
+# stop a broken or hostile server from filling the node's memory.
+MAX_STREAM_LINE_BYTES = 64 * 1024
+MAX_STREAM_BYTES = 8 * 1024 * 1024
+
+
+def flatten_messages(messages: Sequence[ChatMessage]) -> str:
+    """A conversation as one prompt, for backends that only `complete`."""
+
+    if len(messages) == 1:
+        return messages[0]["content"]
+    names = {"user": "User", "assistant": "Assistant"}
+    lines = [f"{names.get(m['role'], m['role'])}: {m['content']}" for m in messages]
+    return "\n\n".join(lines) + "\n\nAssistant:"
+
 
 class LLMBackend(ABC):
     @abstractmethod
     async def complete(self, *, system: str, user: str, max_tokens: int) -> str: ...
+
+    async def stream_chat(
+        self, *, system: str, messages: Sequence[ChatMessage], max_tokens: int
+    ) -> AsyncGenerator[str, None]:
+        """The answer to a conversation, piece by piece (v0.3).
+
+        Default: one piece, the whole answer of `complete` to the flattened
+        conversation. Backends that can stream override it.
+        """
+
+        yield await self.complete(
+            system=system, user=flatten_messages(messages), max_tokens=max_tokens
+        )
 
 
 class EchoBackend(LLMBackend):
@@ -79,9 +116,40 @@ class EchoBackend(LLMBackend):
         # Tag with a marker test code can match on without being noisy.
         return f"[echo from system_chars={len(system)}] {user}"
 
+    async def stream_chat(
+        self, *, system: str, messages: Sequence[ChatMessage], max_tokens: int
+    ) -> AsyncGenerator[str, None]:
+        # Same text as `complete` for the last message, word by word, so tests
+        # see more than one piece.
+        text = await self.complete(
+            system=system, user=messages[-1]["content"], max_tokens=max_tokens
+        )
+        words = text.split(" ")
+        for i, word in enumerate(words):
+            yield word if i == len(words) - 1 else word + " "
+
 
 class LLMResponseError(Exception):
     """The LLM server answered, but not with something we can use."""
+
+
+async def _stream_lines(resp: httpx.Response) -> AsyncIterator[str]:
+    """Lines of a streamed response, with size limits (LLMResponseError)."""
+
+    buf = b""
+    total = 0
+    async for chunk in resp.aiter_bytes():
+        total += len(chunk)
+        if total > MAX_STREAM_BYTES:
+            raise LLMResponseError("streamed answer too long")
+        buf += chunk
+        while (cut := buf.find(b"\n")) >= 0:
+            line, buf = buf[:cut], buf[cut + 1 :]
+            yield line.decode("utf-8", errors="replace").strip()
+        if len(buf) > MAX_STREAM_LINE_BYTES:
+            raise LLMResponseError("streamed line too long")
+    if buf.strip():
+        yield buf.decode("utf-8", errors="replace").strip()
 
 
 def _no_confirmations() -> dict[str, str]:
@@ -151,6 +219,49 @@ class OllamaBackend(LLMBackend):
         msg = data.get("message") or {}
         return str(msg.get("content", "")).strip()
 
+    async def stream_chat(
+        self, *, system: str, messages: Sequence[ChatMessage], max_tokens: int
+    ) -> AsyncGenerator[str, None]:
+        if self._settings.enforce_local_llm:
+            await _guard(
+                self._settings.ollama_url, self._settings, self._confirmations, self._resolve
+            )
+        url = f"{self._settings.ollama_url.rstrip('/')}/api/chat"
+        payload: dict[str, Any] = {
+            "model": self._settings.ollama_model,
+            "messages": [{"role": "system", "content": system}, *messages],
+            "stream": True,
+            "options": {"num_predict": max_tokens},
+        }
+        # Ollama streams one JSON object per line; the last has "done": true.
+        async with httpx.AsyncClient(
+            timeout=self._settings.llm_timeout_s,
+            transport=self._transport,
+            follow_redirects=False,
+        ) as client:
+            log.debug("ollama.stream", model=self._settings.ollama_model)
+            async with client.stream("POST", url, json=payload) as resp:
+                if resp.is_redirect:
+                    raise LLMResponseError(f"redirect refused (HTTP {resp.status_code})")
+                resp.raise_for_status()
+                async for line in _stream_lines(resp):
+                    if not line:
+                        continue
+                    try:
+                        data = json.loads(line)
+                    except ValueError as exc:
+                        raise LLMResponseError(f"unexpected stream line: {exc!r}") from exc
+                    if not isinstance(data, dict):
+                        raise LLMResponseError("unexpected stream line")
+                    if data.get("error"):
+                        raise LLMResponseError(f"server error: {data['error']}")
+                    msg = data.get("message")
+                    piece = msg.get("content") if isinstance(msg, dict) else None
+                    if isinstance(piece, str) and piece:
+                        yield piece
+                    if data.get("done"):
+                        return
+
 
 class OpenAICompatBackend(LLMBackend):
     """Any server exposing OpenAI's `POST /chat/completions` (v0.3).
@@ -210,6 +321,50 @@ class OpenAICompatBackend(LLMBackend):
         except (ValueError, KeyError, IndexError, TypeError) as exc:
             raise LLMResponseError(f"unexpected response shape: {exc!r}") from exc
         return str(content or "").strip()
+
+    async def stream_chat(
+        self, *, system: str, messages: Sequence[ChatMessage], max_tokens: int
+    ) -> AsyncGenerator[str, None]:
+        decision = await _guard(
+            self._settings.openai_compat_url, self._settings, self._confirmations, self._resolve
+        )
+        url = f"{self._settings.openai_compat_url.rstrip('/')}/chat/completions"
+        payload: dict[str, Any] = {
+            "messages": [{"role": "system", "content": system}, *messages],
+            "max_tokens": max_tokens,
+            "stream": True,
+        }
+        if self._settings.openai_compat_model:
+            payload["model"] = self._settings.openai_compat_model
+        headers: dict[str, str] = {}
+        if self._settings.openai_compat_api_key is not None:
+            key = self._settings.openai_compat_api_key.get_secret_value()
+            headers["Authorization"] = f"Bearer {key}"
+        # Server-sent events: "data: {json}" lines, then "data: [DONE]".
+        async with httpx.AsyncClient(
+            timeout=self._settings.llm_timeout_s,
+            transport=self._transport,
+            follow_redirects=False,
+        ) as client:
+            log.debug("openai_compat.stream", host=decision.host, tier=decision.tier)
+            async with client.stream("POST", url, json=payload, headers=headers) as resp:
+                if resp.is_redirect:
+                    raise LLMResponseError(f"redirect refused (HTTP {resp.status_code})")
+                resp.raise_for_status()
+                async for line in _stream_lines(resp):
+                    if not line.startswith("data:"):
+                        continue  # blank separators, ": keep-alive" comments, event names
+                    body = line[len("data:") :].strip()
+                    if body == "[DONE]":
+                        return
+                    try:
+                        data = json.loads(body)
+                        delta = data["choices"][0].get("delta") or {}
+                    except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+                        raise LLMResponseError(f"unexpected stream event: {exc!r}") from exc
+                    piece = delta.get("content") if isinstance(delta, dict) else None
+                    if isinstance(piece, str) and piece:
+                        yield piece
 
 
 def make_backend(

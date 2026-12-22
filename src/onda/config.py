@@ -214,6 +214,22 @@ class OndaSettings(BaseSettings):
         description="A session unused for this long expires.",
     )
 
+    # --- v0.3: minimal chat in the web UI (before the installer) ---------------
+    #
+    # Only used when web_enabled is on. One conversation, kept in the node's
+    # RAM (nothing written to disk), no memory or profile in the prompt yet:
+    # those arrive with M3. See docs/v0.3-chat.md.
+    web_chat_enabled: bool = Field(
+        default=True,
+        description="Serve the chat page and /api/chat (only with web_enabled).",
+    )
+    web_chat_max_tokens: int = Field(
+        default=1024,
+        ge=16,
+        le=32768,
+        description="Maximum tokens of one chat answer.",
+    )
+
     # --- Misc -----------------------------------------------------------------
 
     log_level: str = Field(default="INFO")
