@@ -48,15 +48,15 @@ entry that talks about removing existing behavior should be very rare.
 
 ### Added
 
-* **"Later" for the interview, and the setup code in the link** (item 2 of
-  `docs/v0.3-installer.md`; `src/onda/web/`): the wizard can go on without the
-  interview, which the chat offers again; a link ending in `#setup=CODE` fills
-  in the setup code and removes it from the address.
 * **Release files for the one-command installer** (`packaging/release/`,
   `.github/workflows/release.yml`, `docs/release.md`): wheels for the
   dependencies that have none (Intel Mac included), one lock file with hashes
   per system, checksums and a build attestation. Nothing is published
   automatically.
+* **"Later" for the interview, and the setup code in the link** (item 2 of
+  `docs/v0.3-installer.md`; `src/onda/web/`): the wizard can go on without the
+  interview, which the chat offers again; a link ending in `#setup=CODE` fills
+  in the setup code and removes it from the address.
 * **Minimal chat in the web UI** (v0.3, before the installer; decision 1a of
   `docs/v0.3-installer.md`; `src/onda/web/chat.py`, `docs/v0.3-chat.md`):
   after the wizard, the home page is a chat with the chosen engine, answered

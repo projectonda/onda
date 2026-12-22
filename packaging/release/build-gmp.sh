@@ -12,14 +12,18 @@ GMP_VERSION=6.3.0
 GMP_SHA256=a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898
 archive="gmp-${GMP_VERSION}.tar.xz"
 
+here="$(cd "$(dirname "$0")" && pwd)"
 cd /tmp
+# In the release workflow one job downloads the archive for all the others.
+[ ! -f "$here/$archive" ] || cp "$here/$archive" .
 # gmplib.org often does not answer CI runners: GNU mirrors first. The hash
 # decides, whatever the source.
 got=""
+[ ! -f "$archive" ] || got="a local copy"
 for base in https://ftpmirror.gnu.org/gmp https://ftp.gnu.org/gnu/gmp https://gmplib.org/download/gmp; do
+    [ -z "$got" ] || break
     if curl -fsSL --retry 3 --connect-timeout 20 --max-time 180 -o "$archive" "$base/$archive"; then
         got="$base"
-        break
     fi
 done
 [ -n "$got" ] || { echo "GMP download failed from every source" >&2; exit 1; }
