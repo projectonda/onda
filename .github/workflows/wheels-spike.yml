@@ -1,0 +1,118 @@
+# Spike for the one-command installer (docs/v0.3-installer.md, section 7):
+# can we build fastecdsa 2.3.2 wheels with GMP inside, for every supported
+# system, and install them on a machine with no compiler and no GMP?
+# Runs only on pushes to the spike branch; never merged as is (the release
+# workflow of the installer will reuse what works here).
+name: wheels-spike
+
+on:
+  push:
+    branches: [spike/fastecdsa-wheels]
+
+permissions:
+  contents: read
+
+env:
+  FASTECDSA_VERSION: "2.3.2"
+  FASTECDSA_SHA256: f35255a6d3e41109166b5d4b08866d5acbb99f2e1e64d3a7e74c774664cda842
+  CIBUILDWHEEL_VERSION: "4.3.5"
+
+jobs:
+  build:
+    name: build ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15-intel, macos-15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: fetch the fastecdsa sdist (hash-checked)
+        run: |
+          python -m pip download --no-deps --no-binary :all: \
+            "fastecdsa==${FASTECDSA_VERSION}" -d sdist
+          echo "${FASTECDSA_SHA256}  sdist/fastecdsa-${FASTECDSA_VERSION}.tar.gz" | shasum -a 256 -c
+          tar -xzf "sdist/fastecdsa-${FASTECDSA_VERSION}.tar.gz" -C sdist
+      - name: build wheels
+        env:
+          CIBW_BUILD: "cp312-* cp313-*"
+          CIBW_SKIP: "*-musllinux_*"
+          CIBW_ARCHS: native
+          # Linux: the distro GMP; auditwheel copies libgmp into the wheel.
+          CIBW_BEFORE_ALL_LINUX: "dnf install -y gmp-devel || yum install -y gmp-devel"
+          # macOS: GMP from source for our deployment target; delocate copies
+          # it into the wheel. --enable-fat on Intel: run-time CPU dispatch, so
+          # the library does not depend on the runner's CPU.
+          CIBW_BEFORE_ALL_MACOS: bash "$GITHUB_WORKSPACE/spikes/v0.3/08_wheels/build-gmp-macos.sh"
+          CIBW_ENVIRONMENT_MACOS: >-
+            MACOSX_DEPLOYMENT_TARGET=11.0
+            CFLAGS="-I/tmp/gmp/include" LDFLAGS="-L/tmp/gmp/lib"
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+          # Inline: on Linux the build runs in a container that only sees the sdist.
+          CIBW_TEST_COMMAND: >-
+            python -c "from fastecdsa import curve, ecdsa, keys;
+            d, Q = keys.gen_keypair(curve.P256);
+            assert ecdsa.verify(ecdsa.sign('onda', d), 'onda', Q); print('ok')"
+        run: |
+          python -m pip install "cibuildwheel==${CIBUILDWHEEL_VERSION}"
+          python -m cibuildwheel "sdist/fastecdsa-${FASTECDSA_VERSION}" --output-dir wheelhouse
+      - name: show what is bundled
+        run: |
+          python -m pip install delocate auditwheel || true
+          for w in wheelhouse/*.whl; do
+            echo "== $w"
+            if [ "$(uname -s)" = Darwin ]; then delocate-listdeps --all "$w"; else auditwheel show "$w"; fi
+          done
+          shasum -a 256 wheelhouse/*.whl
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wheels-${{ matrix.os }}
+          path: wheelhouse/*.whl
+
+  # A clean machine: no GMP headers, no compiler on PATH. Installs the wheel
+  # and libp2p 0.6.0 on top of it, then signs and verifies.
+  install:
+    name: install ${{ matrix.os }} py${{ matrix.python }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15-intel, macos-15]
+        python: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: wheels-${{ matrix.os }}
+          path: wheelhouse
+      - name: fastecdsa from our wheel, without a compiler
+        env:
+          CC: /usr/bin/false
+          CXX: /usr/bin/false
+        run: |
+          python -m venv /tmp/v
+          /tmp/v/bin/pip install -q --upgrade pip
+          # fastecdsa only from our wheels; never built from source here.
+          /tmp/v/bin/pip install --no-index --find-links wheelhouse --only-binary fastecdsa fastecdsa
+          /tmp/v/bin/python spikes/v0.3/08_wheels/smoke.py
+      # Separate step: on Intel Macs it is expected to fail on cryptography
+      # 51.0.1 (no upstream wheel, decision 5c); that is not fastecdsa's result.
+      - name: libp2p 0.6.0 on top, with the .deb pins, without a compiler
+        env:
+          CC: /usr/bin/false
+          CXX: /usr/bin/false
+        run: |
+          /tmp/v/bin/pip install --find-links wheelhouse --only-binary fastecdsa \
+            -c packaging/deb/constraints.txt "libp2p==0.6.0"
+          /tmp/v/bin/python -c "import libp2p; print('libp2p import ok')"

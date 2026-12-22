@@ -21,6 +21,7 @@ Each result in the spike doc names the command that reproduces it.
 | `05_browser_libp2p/` | js-libp2p in real browsers (WebRTC, WebTransport, WS + relay) | `make browser`, `make browser-all`, `make features` |
 | `06_option_b/` | Option B prototype (single process) | `make option-b` |
 | `07_bench/` | Ollama CPU benchmark for the N150 (deferred) | `bash 07_bench/bench_llm.sh` on the device |
+| `08_wheels/` | Installer: fastecdsa 2.3.2 wheels with GMP inside (Linux x86_64/arm64, macOS Intel/ARM, py3.12/3.13), installed with no compiler | push to `spike/fastecdsa-wheels` (`.github/workflows/wheels-spike.yml`) |
 
 Setup: `make setup` creates isolated venvs (`.venv060`, `.venv081`) and
 installs JS deps; it never touches the repo's `.venv`.
