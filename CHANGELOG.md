@@ -8,6 +8,13 @@ entry that talks about removing existing behavior should be very rare.
 
 ### Changed
 
+* **Chat page after the first real test** (`src/onda/web/`,
+  `docs/v0.3-chat.md`): the conversation comes first, with engine and "New
+  conversation" in a menu; an engine fixed by a flag or `ONDA_*` variable is
+  shown as such, and only choices that take effect are offered; the owner's
+  system prompt asks for no needless refusals or lecturing.
+* **Version is now `0.3.0.dev0`** in `pyproject.toml` and `onda.__version__`
+  (it still said 0.1.0, #3).
 * **Cheaper automatic PR reviews** (`.github/workflows/pr-review.yml`,
   `docs/pr-review.md`): PRs that change only documentation are not reviewed,
   and reviews after a push use DeepSeek V4 Flash instead of V4 Pro.

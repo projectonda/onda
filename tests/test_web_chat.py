@@ -565,6 +565,41 @@ def test_chat_reset(tmp_path: Path) -> None:
     assert svc.reset() == {"messages": [], "busy": False}
 
 
+@pytest.mark.trio
+async def test_new_conversation_empties_what_the_model_receives(tmp_path: Path) -> None:
+    # On the request that reaches Ollama, not on our own list of messages.
+    seen: list[httpx.Request] = []
+    body = ndjson({"message": {"content": "la risposta segreta"}, "done": True})
+    svc = service(tmp_path, ollama(tmp_path, recording(body, seen)))
+    await run(svc, "il mio gatto si chiama Fuffi")
+    await run(svc, "e il cane Rex")
+    assert "Fuffi" in seen[1].content.decode()  # the context is there before
+    svc.reset()
+    await run(svc, "come si chiama il gatto?")
+    assert json.loads(seen[2].content)["messages"] == [
+        {"role": "system", "content": SYSTEM_PROMPTS["it"]},
+        {"role": "user", "content": "come si chiama il gatto?"},
+    ]
+    for old in ("Fuffi", "Rex", "segreta"):
+        assert old not in seen[2].content.decode()
+
+
+@pytest.mark.trio
+async def test_reset_between_begin_and_run_drops_the_old_context(tmp_path: Path) -> None:
+    b = Scripted()
+    svc = service(tmp_path, b)
+    await run(svc, "vecchia")
+    turn = svc.begin("nuova", "it")
+    svc.reset()  # e.g. from the phone, before the answer starts
+    await run_turn(turn)
+    assert b.calls[1][1] == [{"role": "user", "content": "nuova"}]
+
+
+def test_system_prompt_is_against_needless_refusals_in_both_languages() -> None:
+    assert "adulta" in SYSTEM_PROMPTS["it"] and "legittima" in SYSTEM_PROMPTS["it"]
+    assert "adult" in SYSTEM_PROMPTS["en"] and "legitimate" in SYSTEM_PROMPTS["en"]
+
+
 # ---- HTTP API -----------------------------------------------------------------------
 
 
@@ -705,6 +740,11 @@ def test_page_has_the_chat_and_its_texts() -> None:
     js = static["app.js"].decode()
     for el_id in ("chat-log", "chat-form", "chat-input", "chat-send", "chat-stop", "chat-new"):
         assert f'id="{el_id}"' in html
+    # The conversation is outside the menu; engine and "new" are inside it.
+    menu = html[html.index('id="home-menu"') : html.index("</details>", html.index('id="home-menu"'))]
+    for el_id in ("chat-new", "change-engine", "home-engine", "home-fixed"):
+        assert f'id="{el_id}"' in menu
+    assert 'id="chat-log"' not in menu
     assert "innerHTML" not in js
     texts = json.loads(static["i18n.json"])
     for code in (

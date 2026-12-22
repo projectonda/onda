@@ -55,6 +55,22 @@ Backend = Literal["ollama", "openai_compat"]
 BACKENDS: tuple[str, ...] = ("ollama", "openai_compat")
 LANGS: tuple[str, ...] = ("it", "en")
 
+# The URL and model settings of each backend.
+BACKEND_KEYS: dict[str, tuple[str, str]] = {
+    "ollama": ("ollama_url", "ollama_model"),
+    "openai_compat": ("openai_compat_url", "openai_compat_model"),
+}
+# How to name a fixed setting to the owner: the `onda start` flag, if there is
+# one, and the variable. The node only knows that a value was set at startup,
+# not by which of the two.
+FIXED_BY: dict[str, str] = {
+    "llm_backend": "--llm-backend / ONDA_LLM_BACKEND",
+    "ollama_url": "ONDA_OLLAMA_URL",
+    "ollama_model": "--ollama-model / ONDA_OLLAMA_MODEL",
+    "openai_compat_url": "ONDA_OPENAI_COMPAT_URL",
+    "openai_compat_model": "ONDA_OPENAI_COMPAT_MODEL",
+}
+
 # Loopback defaults probed by `detect()`.
 DETECT_TARGETS: tuple[tuple[Backend, str], ...] = (
     ("ollama", "http://127.0.0.1:11434"),
@@ -258,11 +274,20 @@ class WizardService:
     def status(self) -> dict[str, Any]:
         return {
             "interview_complete": self.interview.next() is None,
-            "llm_selected": bool(self.config.llm),
+            "llm_selected": self._llm_selected(),
             "llm_tested": self.config.llm_tested_at is not None,
             "completed": self.config.completed_at is not None,
             "completed_at": self.config.completed_at,
         }
+
+    def _llm_selected(self) -> bool:
+        # A backend fixed at startup that the wizard does not offer (echo)
+        # leaves nothing to choose: do not keep the owner on that step.
+        fixed_other = (
+            "llm_backend" in wizard_config.locked_keys(self.base_settings)
+            and self.base_settings.llm_backend not in BACKENDS
+        )
+        return bool(self.config.llm) or fixed_other
 
     def hardware(self) -> dict[str, Any]:
         return hardware()
@@ -283,14 +308,43 @@ class WizardService:
 
     # ---- LLM -----------------------------------------------------------------
 
+    def llm_choices(self) -> dict[str, dict[str, Any]]:
+        """What the owner can still choose, per backend.
+
+        `allowed`: choosing this backend would take effect. `url` / `model`:
+        the value fixed at startup, or None when it is free. The page offers
+        only what has an effect.
+        """
+
+        base = self.base_settings
+        locked = wizard_config.locked_keys(base)
+        return {
+            backend: {
+                "allowed": "llm_backend" not in locked or base.llm_backend == backend,
+                "url": getattr(base, url_key) if url_key in locked else None,
+                "model": getattr(base, model_key) if model_key in locked else None,
+            }
+            for backend, (url_key, model_key) in BACKEND_KEYS.items()
+        }
+
     def llm_state(self) -> dict[str, Any]:
         s = self.settings
         url = s.openai_compat_url if s.llm_backend == "openai_compat" else s.ollama_url
         model = s.openai_compat_model if s.llm_backend == "openai_compat" else s.ollama_model
+        locked = sorted(wizard_config.locked_keys(self.base_settings))
+        choices = self.llm_choices()
+        allowed = [c for c in choices.values() if c["allowed"]]
+        in_use = {"llm_backend", *BACKEND_KEYS.get(s.llm_backend, ())}
         return {
             "effective": {"backend": s.llm_backend, "url": url, "model": model},
             "saved": dict(self.config.llm),
-            "locked": sorted(wizard_config.locked_keys(self.base_settings)),
+            "locked": locked,
+            "locked_by": [FIXED_BY[k] for k in locked],
+            # Only what fixes the engine in use, for the menu of the chat.
+            "in_use_locked_by": [FIXED_BY[k] for k in locked if k in in_use],
+            "choices": choices,
+            "can_change": len(allowed) > 1
+            or any(c["url"] is None or c["model"] is None for c in allowed),
             "allow_remote": s.allow_remote_llm,
             "tested_at": self.config.llm_tested_at,
         }
@@ -454,7 +508,7 @@ class WizardService:
     async def complete(self) -> dict[str, Any]:
         if self.interview.next() is not None:
             raise WizardError("interview_incomplete")
-        if not self.config.llm:
+        if not self._llm_selected():
             raise WizardError("llm_not_selected")
         async with self._config_lock:
             if self.config.completed_at is None:

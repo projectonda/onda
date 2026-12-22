@@ -50,7 +50,7 @@
     "llm.confirm_submit": "Conferma",
     "llm.blocked_remote": "Gli indirizzi su Internet sono bloccati. Per abilitarli: aggiungi ONDA_ALLOW_REMOTE_LLM=true in /etc/onda/onda.env, riavvia Onda (sudo systemctl restart onda) e torna qui: ti verrà chiesta comunque una conferma.",
     "llm.select": "Usa questo motore",
-    "llm.locked": "Alcune impostazioni del motore sono fissate da riga di comando o variabili d'ambiente e hanno la precedenza: {keys}.",
+    "llm.locked": "Fissato all'avvio. Per cambiarlo, riavvia Onda senza: {keys}. Qui sotto trovi solo le scelte che hanno effetto.",
     "llm.current": "In uso: {backend}, {url}, modello {model}.",
     "test.title": "Prova",
     "test.intro": "Facciamo una domanda di prova al motore scelto.",
@@ -103,7 +103,15 @@
     "err.message_too_long": "Il messaggio è troppo lungo (massimo 8000 caratteri).",
     "err.chat_unavailable": "La chat è disattivata su questo nodo.",
     "err.llm_error": "Il motore non ha risposto. Controlla che sia attivo e che il modello sia installato, oppure cambia motore.",
-    "err.body_too_large": "Il messaggio è troppo lungo."
+    "err.body_too_large": "Il messaggio è troppo lungo.",
+    "home.menu": "Menu",
+    "home.engine_details": "Dettagli del motore",
+    "home.fixed": "Fissato all'avvio. Per cambiarlo, riavvia Onda senza: {keys}.",
+    "llm.any_model": "Onda funziona con qualunque modello installato in Ollama, comprese le varianti \"uncensored\" della comunità: la scelta è tua. Queste varianti a volte ragionano peggio.",
+    "llm.in_use": "Già in uso, con il modello {model}.",
+    "llm.model_fixed": "Modello: {model} (fissato all'avvio).",
+    "llm.back_home": "Torna alla conversazione",
+    "chat.title": "Conversazione"
   },
   "en": {
     "app.title": "Onda",
@@ -156,7 +164,7 @@
     "llm.confirm_submit": "Confirm",
     "llm.blocked_remote": "Internet addresses are blocked. To allow them: add ONDA_ALLOW_REMOTE_LLM=true to /etc/onda/onda.env, restart Onda (sudo systemctl restart onda) and come back: you will still be asked to confirm.",
     "llm.select": "Use this engine",
-    "llm.locked": "Some engine settings are fixed by command-line flags or environment variables, which take precedence: {keys}.",
+    "llm.locked": "Fixed at startup. To change it, restart Onda without: {keys}. Only the choices that take effect are shown below.",
     "llm.current": "In use: {backend}, {url}, model {model}.",
     "test.title": "Test",
     "test.intro": "Let's ask the chosen engine a test question.",
@@ -209,6 +217,14 @@
     "err.message_too_long": "The message is too long (at most 8000 characters).",
     "err.chat_unavailable": "Chat is turned off on this node.",
     "err.llm_error": "The engine did not answer. Check that it is running and the model is installed, or change engine.",
-    "err.body_too_large": "The message is too long."
+    "err.body_too_large": "The message is too long.",
+    "home.menu": "Menu",
+    "home.engine_details": "Engine details",
+    "home.fixed": "Fixed at startup. To change it, restart Onda without: {keys}.",
+    "llm.any_model": "Onda works with any model installed in Ollama, including the community's \"uncensored\" variants: the choice is yours. These variants sometimes reason less well.",
+    "llm.in_use": "Already in use, with model {model}.",
+    "llm.model_fixed": "Model: {model} (fixed at startup).",
+    "llm.back_home": "Back to the conversation",
+    "chat.title": "Conversation"
   }
 }
