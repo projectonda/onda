@@ -180,7 +180,8 @@ class ChatService:
             raise ChatError("message_too_long")
         if self._busy:
             raise ChatError("chat_busy", 409)
-        lang = lang if lang in SYSTEM_PROMPTS else "en"
+        # isinstance first: an unhashable value (a list) would raise in `in`.
+        lang = lang if isinstance(lang, str) and lang in SYSTEM_PROMPTS else "en"
         text = message.strip()
         prompt = self._prompt({"role": "user", "content": text})
         return Turn(self, text, lang, prompt)

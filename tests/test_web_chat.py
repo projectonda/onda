@@ -650,6 +650,9 @@ async def test_chat_http_refusals(ui: WebUI) -> None:
             headers={"origin": "http://evil.example"},
         )
         assert r.status_code == 403
+        for lang in ([], {}, 3, None):  # not a language: English, never a 500
+            r = await c.post("/api/chat", json={"message": "ciao", "lang": lang})
+            assert r.status_code == 200 and '"done"' in r.text
         # A long message in non-Latin script fits: \\uXXXX escapes are allowed for.
         r = await c.post("/api/chat", json={"message": "語" * MAX_MESSAGE_CHARS})
         assert r.status_code == 200
