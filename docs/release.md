@@ -31,6 +31,12 @@ On each system, on a clean runner with no usable compiler: install with
 compiled libraries (`packaging/release/smoke.py`); import libp2p and the web
 UI; an altered hash stops the install.
 
+The Apple Silicon `fastecdsa` is built on an Intel runner, because GitHub often
+has no Apple Silicon one free (it cancels the job after 15 minutes). Its
+install test needs a real one: if none is available that job fails, the files
+are not signed, and the workflow must be run again. The other systems are
+tested anyway.
+
 ## Making a release
 
 1. Actions → *release files* → *Run workflow* on `main`. This run also signs

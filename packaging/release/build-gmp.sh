@@ -34,14 +34,22 @@ fi
 
 tar -xf "$archive"
 cd "gmp-${GMP_VERSION}"
-# --enable-fat (x86 only): the CPU is detected at run time. Without it GMP
-# is tuned for the runner's CPU and may crash on an older one.
-fat=""
-[ "$(uname -m)" != x86_64 ] || fat=--enable-fat
+# GMP_ARCH=arm64 on an Intel Mac: build for Apple Silicon (release.yml says
+# why). The result cannot run here, so `make check` is skipped.
+arch="${GMP_ARCH:-$(uname -m)}"
+options=()
+if [ "$arch" != "$(uname -m)" ]; then
+    [ "$(uname -s) $arch" = "Darwin arm64" ] || { echo "cannot build for $arch here" >&2; exit 1; }
+    options+=(--build=x86_64-apple-darwin --host=aarch64-apple-darwin)
+    export CC="clang -arch arm64" CC_FOR_BUILD=clang
+elif [ "$arch" = x86_64 ]; then
+    # The CPU is detected at run time. Without this GMP is tuned for the
+    # runner's CPU and may crash on an older one.
+    options+=(--enable-fat)
+fi
 jobs="$(getconf _NPROCESSORS_ONLN)"
-# $fat is unquoted on purpose: empty means no argument.
-# shellcheck disable=SC2086
-./configure --prefix=/tmp/gmp --enable-shared --disable-static $fat
+# ${options[@]+...}: bash 3.2 (macOS) calls an empty array unset.
+./configure --prefix=/tmp/gmp --enable-shared --disable-static ${options[@]+"${options[@]}"}
 make -j"$jobs"
-make check -j"$jobs"
+[ "$arch" != "$(uname -m)" ] || make check -j"$jobs"
 make install
