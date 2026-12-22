@@ -711,6 +711,19 @@ WIZARD_ROUTES = [
 
 
 @pytest.mark.trio
+async def test_interview_later_over_http(ui: WebUI) -> None:
+    async with _client(ui) as c:
+        await _login(c, ui)
+        assert (await c.get("/api/wizard")).json()["interview_later"] is False
+        r = await c.post("/api/interview/later", json={})
+        assert r.status_code == 200 and r.json()["interview_later"] is True
+        status = (await c.get("/api/wizard")).json()
+        assert (status["interview_later"], status["interview_complete"]) == (True, False)
+        r = await c.post("/api/wizard/complete", json={})  # the engine is still needed
+        assert r.json()["error"] == "llm_not_selected"
+
+
+@pytest.mark.trio
 @pytest.mark.parametrize(("method", "path"), WIZARD_ROUTES)
 async def test_wizard_routes_need_login(ui: WebUI, method: str, path: str) -> None:
     async with _client(ui) as c:
