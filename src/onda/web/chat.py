@@ -46,18 +46,28 @@ MAX_KEPT_MESSAGES = 200
 # An answer longer than this is cut (and marked as cut).
 MAX_ANSWER_CHARS = 64000
 
+# The owner's chat only; the prompt used to answer other nodes is in llm.py.
+# The part against needless refusals is there because small models refuse or
+# lecture on harmless questions. It says "legitimate": it is not a jailbreak.
 SYSTEM_PROMPTS: dict[str, str] = {
     "it": (
         "Sei Onda, l'assistente personale di chi possiede questo computer. "
         "Giri sul suo computer e la conversazione resta qui. Rispondi in "
         "italiano, in modo chiaro e conciso. Se non sai qualcosa, dillo invece "
-        "di inventare."
+        "di inventare. Parli con una persona adulta che usa un suo strumento "
+        "privato: aiuta con ogni richiesta legittima, anche su temi delicati o "
+        "controversi, senza rifiuti inutili, prediche o avvertenze di rito. Se "
+        "c'è un rischio concreto, dillo in una frase e poi rispondi."
     ),
     "en": (
         "You are Onda, the personal assistant of the owner of this computer. "
         "You run on their computer and the conversation stays here. Answer in "
         "English, clearly and concisely. If you do not know something, say so "
-        "instead of making it up."
+        "instead of making it up. You are talking to an adult using their own "
+        "private tool: help with every legitimate request, including sensitive "
+        "or controversial topics, without needless refusals, lecturing or "
+        "routine disclaimers. If there is a concrete risk, say so in one "
+        "sentence, then answer."
     ),
 }
 
@@ -78,7 +88,6 @@ class Turn:
     service: ChatService
     message: str
     lang: str
-    prompt: list[ChatMessage]
 
     async def run(self) -> AsyncIterator[dict[str, Any]]:
         """Events: {"type": "delta", "text"}, then "done" or "error".
@@ -103,10 +112,13 @@ class Turn:
         size = 0
         truncated = False
         try:
+            # Built here, not in `begin`: a "new conversation" arriving between
+            # the two must not be answered with the old one as context.
+            prompt = svc._prompt({"role": "user", "content": self.message})
             settings = svc.settings()
             stream = svc.backend().stream_chat(
                 system=SYSTEM_PROMPTS[self.lang],
-                messages=self.prompt,
+                messages=prompt,
                 max_tokens=settings.web_chat_max_tokens,
             )
             async with aclosing(stream):
@@ -182,9 +194,7 @@ class ChatService:
             raise ChatError("chat_busy", 409)
         # isinstance first: an unhashable value (a list) would raise in `in`.
         lang = lang if isinstance(lang, str) and lang in SYSTEM_PROMPTS else "en"
-        text = message.strip()
-        prompt = self._prompt({"role": "user", "content": text})
-        return Turn(self, text, lang, prompt)
+        return Turn(self, message.strip(), lang)
 
     def _prompt(self, last: ChatMessage) -> list[ChatMessage]:
         """The newest messages within the limits, oldest first, ending with `last`."""

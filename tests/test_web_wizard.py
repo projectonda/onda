@@ -24,6 +24,7 @@ from onda.web import WebUI
 from onda.web.app import SECURITY_HEADERS, STATIC_FILES, load_static
 from onda.web.wizard import (
     DETECT_TARGETS,
+    FIXED_BY,
     WARNINGS,
     WizardError,
     WizardService,
@@ -442,6 +443,96 @@ async def test_locked_settings_are_reported(
     assert state["locked"] == ["llm_backend"]
     assert state["effective"]["backend"] == "echo"  # CLI/env wins
     assert state["saved"]["llm_backend"] == "ollama"  # but the choice is kept
+
+
+def test_choices_when_nothing_is_fixed(tmp_path: Path, profile: ProfileStore) -> None:
+    state = make_service(plain_settings(tmp_path), profile).llm_state()
+    free = {"allowed": True, "url": None, "model": None}
+    assert state["choices"] == {"ollama": free, "openai_compat": free}
+    assert state["can_change"] is True
+    assert state["locked_by"] == state["in_use_locked_by"] == []
+
+
+def test_model_fixed_at_startup(tmp_path: Path, profile: ProfileStore) -> None:
+    # onda start --ollama-model qwen2.5:3b
+    state = make_service(plain_settings(tmp_path, ollama_model="qwen2.5:3b"), profile).llm_state()
+    assert state["choices"]["ollama"] == {"allowed": True, "url": None, "model": "qwen2.5:3b"}
+    assert state["choices"]["openai_compat"]["model"] is None  # another server has effect
+    assert state["can_change"] is True
+    assert state["in_use_locked_by"] == ["--ollama-model / ONDA_OLLAMA_MODEL"]
+
+
+def test_engine_fixed_completely(tmp_path: Path, profile: ProfileStore) -> None:
+    s = plain_settings(
+        tmp_path, llm_backend="ollama", ollama_url="http://127.0.0.1:9999", ollama_model="m"
+    )
+    state = make_service(s, profile).llm_state()
+    assert state["choices"]["openai_compat"]["allowed"] is False
+    assert state["choices"]["ollama"] == {
+        "allowed": True,
+        "url": "http://127.0.0.1:9999",
+        "model": "m",
+    }
+    assert state["can_change"] is False
+
+
+@pytest.mark.trio
+async def test_wizard_finishes_with_a_completely_fixed_lan_engine(
+    tmp_path: Path, profile: ProfileStore
+) -> None:
+    # The step is not skipped: it is where the owner accepts the LAN address,
+    # without which the endpoint guard refuses every request.
+    url = "http://gpu.lan:8080/v1"
+    s = plain_settings(
+        tmp_path, llm_backend="openai_compat", openai_compat_url=url, openai_compat_model="m"
+    )
+    svc = make_service(s, profile)
+    answer_all(svc)
+    with pytest.raises(WizardError) as ei:
+        await svc.complete()
+    assert ei.value.code == "llm_not_selected"
+    assert (await svc.check("openai_compat", url, "it"))["status"] == "needs_confirmation"
+    await svc.confirm("openai_compat", url, "it", True)
+    await svc.select("openai_compat", url, "m")
+    assert (await svc.complete())["completed"] is True
+
+
+def test_fixed_setting_of_another_engine_is_not_about_the_one_in_use(
+    tmp_path: Path, profile: ProfileStore
+) -> None:
+    state = make_service(plain_settings(tmp_path, openai_compat_model="x"), profile).llm_state()
+    assert state["effective"]["backend"] == "ollama"
+    assert state["locked_by"] == ["ONDA_OPENAI_COMPAT_MODEL"]
+    assert state["in_use_locked_by"] == []
+
+
+@pytest.mark.trio
+async def test_backend_the_wizard_does_not_offer_leaves_nothing_to_choose(
+    tmp_path: Path, profile: ProfileStore
+) -> None:
+    svc = make_service(plain_settings(tmp_path, llm_backend="echo"), profile)
+    state = svc.llm_state()
+    assert state["can_change"] is False
+    assert not any(c["allowed"] for c in state["choices"].values())
+    answer_all(svc)
+    assert svc.status()["llm_selected"] is True  # not stuck on an empty page
+    assert (await svc.complete())["completed"] is True
+
+
+def test_fixed_by_names_real_flags_and_variables() -> None:
+    from typer.main import get_command
+
+    from onda.cli import app
+
+    assert set(FIXED_BY) == set(WIZARD_KEYS)
+    # The options themselves, not the help text: on GitHub Actions it is coloured.
+    start = get_command(app).commands["start"]
+    options = {opt for param in start.params for opt in param.opts}
+    for key, text in FIXED_BY.items():
+        *flags, variable = text.split(" / ")
+        assert variable == f"ONDA_{key.upper()}"
+        assert flags == ([f"--{key.replace('_', '-')}"] if flags else [])
+        assert set(flags) <= options
 
 
 @pytest.mark.trio
