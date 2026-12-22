@@ -404,21 +404,28 @@ def finish(
         _activate(paths, version, model=model, web_host=web_host, say=say)
     except BaseException as exc:
         say("Putting things back ...")
-        if previous is not None:
-            stop_service(paths)
-            _point_current_to(paths, previous)
-            start_service(paths)
-            note = "The previous version is running again."
-        else:
-            remove_service(paths)
-            paths.command.unlink(missing_ok=True)
-            paths.current.unlink(missing_ok=True)
-            note = f"Your data in {paths.data} is kept."
+        try:
+            note = _go_back(paths, previous)
+        except (InstallError, OSError) as second:
+            # Both: the first says what went wrong, the second what is left.
+            note = f"Putting things back failed too: {second}\nYour data in {paths.data} is kept."
         if isinstance(exc, (InstallError, OSError)):
             raise InstallError(f"{exc}\n{note}") from exc
         raise
     _remove_old(paths, version)
     _report(paths, open_page=open_page, say=say)
+
+
+def _go_back(paths: Paths, previous: Path | None) -> str:
+    if previous is not None:
+        stop_service(paths)
+        _point_current_to(paths, previous)
+        start_service(paths)
+        return "The previous version is running again."
+    remove_service(paths)
+    paths.command.unlink(missing_ok=True)
+    paths.current.unlink(missing_ok=True)
+    return f"Your data in {paths.data} is kept."
 
 
 def _activate(

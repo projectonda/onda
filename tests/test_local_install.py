@@ -154,6 +154,18 @@ def test_failed_first_install_leaves_no_service(paths: li.Paths, service: Servic
     assert not paths.command.exists() and not paths.current.is_symlink()
 
 
+def test_failed_rollback_shows_both_errors(
+    paths: li.Paths, service: Service, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no_service(_paths: li.Paths) -> None:
+        raise li.InstallError("launchctl is broken")
+
+    service.broken.add("a")
+    monkeypatch.setattr(li, "remove_service", no_service)
+    with pytest.raises(li.InstallError, match="(?s)does not start.*launchctl is broken"):
+        finish(paths, version(paths, "a"))
+
+
 def test_another_onda_on_the_port_is_not_taken_for_ours(paths: li.Paths, service: Service) -> None:
     service.foreign = True
     with pytest.raises(li.InstallError, match="another Onda"):
