@@ -86,6 +86,26 @@ def test_env_file_keys_are_real_settings() -> None:
         assert key in fields, f"{key} is not an OndaSettings field"
 
 
+def test_network_is_off_but_web_ui_is_on_the_lan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Decision 3b: off until v0.4, only through onda.env (library defaults stay).
+    for key in list(os.environ):
+        if key.startswith("ONDA_"):
+            monkeypatch.delenv(key)
+    monkeypatch.chdir(tmp_path)  # no .env from the repository
+    assert OndaSettings().host == "0.0.0.0"
+    assert OndaSettings().enable_mdns is True
+    for key, value in _env_lines().items():
+        monkeypatch.setenv(key, value)
+    s = OndaSettings()
+    assert s.host == "127.0.0.1"
+    assert s.enable_mdns is False
+    assert s.web_enabled is True and s.web_host == "0.0.0.0"
+    # ONDA_START_ARGS wins over the variables, so it must not turn it back on.
+    assert "--host" not in _env_lines()["ONDA_START_ARGS"]
+
+
 def test_env_file_is_the_only_conffile() -> None:
     assert (DEB / "conffiles").read_text().split() == ["/etc/onda/onda.env"]
 
