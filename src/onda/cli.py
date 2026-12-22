@@ -382,7 +382,7 @@ def uninstall(
             confirm_name=lambda text: str(typer.prompt(text, default="", show_default=False)),
             say=typer.echo,
         )
-    except local_install.InstallError as exc:
+    except (local_install.InstallError, OSError) as exc:
         typer.echo(f"error: {exc}", err=True)
         raise typer.Exit(code=1) from exc
 

@@ -535,7 +535,9 @@ def uninstall(
     check_command_is_ours(paths)
     remove_service(paths)
     if delete_data:
-        shutil.rmtree(settings.node_dir)
+        # Errors are not ignored: "deleted" must be true.
+        if settings.node_dir.exists():
+            shutil.rmtree(settings.node_dir)
         for path in (paths.env_file, paths.log_file):
             path.unlink(missing_ok=True)
         if paths.data.is_dir() and not any(paths.data.iterdir()):

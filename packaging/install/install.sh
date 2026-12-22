@@ -173,13 +173,16 @@ fetch() { # fetch SHA256 NAME
         "Nothing was changed. If it happens again, please report it:" "https://github.com/projectonda/onda/issues"
 }
 
+in_use() { [ "$(basename "$(readlink "$share/current" 2>/dev/null || true)")" = "$(basename "$new")" ]; }
+
 download_and_install() {
     mkdir -p "$share/versions"
     tmp="$(mktemp -d "$share/download.XXXXXX")"
     new="$share/versions/$VERSION-$(date +%Y%m%d%H%M%S)"
-    # On any failure: remove what this run created, leave the rest alone.
+    # On any failure: remove what this run created, leave the rest alone. Not
+    # the new version if it is already in use (an error in the last messages).
     status=0
-    trap 'status=$?; rm -rf "$tmp"; [ "$status" = 0 ] || rm -rf "$new"; rmdir "$share/versions" "$share" 2>/dev/null || true; exit "$status"' EXIT
+    trap 'status=$?; rm -rf "$tmp"; [ "$status" = 0 ] || in_use || rm -rf "$new"; rmdir "$share/versions" "$share" 2>/dev/null || true; exit "$status"' EXIT
     trap 'exit 130' INT TERM HUP
 
     say "Downloading Onda $VERSION (about 60 MB) ..."

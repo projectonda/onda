@@ -11,6 +11,7 @@ import json
 import os
 import plistlib
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -211,6 +212,17 @@ def test_delete_data_asks_for_the_name(
     assert service.running == "a" and paths.share.exists()
     li.uninstall(paths, delete_data=True, confirm_name=lambda _t: "default", say=lambda _t: None)
     assert [p.name for p in paths.data.iterdir()] == ["second-node"]
+
+
+def test_delete_data_already_gone(
+    paths: li.Paths, service: Service, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    v = version(paths, "a")
+    finish(paths, v)
+    shutil.rmtree(paths.data / "default")
+    monkeypatch.setattr(sys, "prefix", str(v))
+    li.uninstall(paths, delete_data=True, confirm_name=lambda _t: "default", say=lambda _t: None)
+    assert not paths.share.exists() and not paths.data.exists()
 
 
 def test_uninstall_refuses_other_installs(paths: li.Paths) -> None:
