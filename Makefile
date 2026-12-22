@@ -7,7 +7,7 @@ PY     := $(VENV)/bin/python
 PYTEST := $(VENV)/bin/pytest
 
 help:
-	@echo "Onda v0.1 — Makefile targets"
+	@echo "Onda — Makefile targets"
 	@echo "  make install      create venv and install package + dev deps"
 	@echo "  make demo         run the two-node demo from examples/"
 	@echo "  make test         run the full pytest suite"
