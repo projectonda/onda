@@ -2,6 +2,9 @@
 #
 # - Review only: no automatic description, no code suggestions.
 # - Runs when a PR is opened and on every new push to it.
+# - Cost: a PR that changes only documentation (*.md, docs/) is not reviewed;
+#   the first review uses the model in .pr_agent.toml, reviews after a push a
+#   cheaper one (push_commands below).
 # - Only for PRs from this repository: PRs from forks never run with the
 #   OPENROUTER_KEY secret (and `pull_request_target` is deliberately not
 #   used). Dependabot PRs are skipped too: they get no Actions secrets.
@@ -23,8 +26,43 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  review:
+  # Not `paths-ignore`: a workflow skipped that way never reports its checks,
+  # so if "review" became a required check, documentation PRs would wait for it
+  # forever. A job skipped by `if:` reports "skipped", which counts as passed.
+  changes:
     if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      docs_only: ${{ steps.files.outputs.docs_only }}
+    steps:
+      - name: Does the PR change only documentation?
+        id: files
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        # The files of the whole PR, not of the last push. For a rename both
+        # names count: moving code into docs/ is not a documentation change.
+        run: |
+          files=$(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" \
+            --jq '.[] | .filename, (.previous_filename // empty)')
+          docs_only=false
+          if [ -n "$files" ] && ! grep -qvE '(\.md$|^docs/)' <<<"$files"; then
+            docs_only=true
+          fi
+          echo "docs_only=$docs_only" | tee -a "$GITHUB_OUTPUT"
+
+  review:
+    needs: changes
+    # !cancelled(): if `changes` fails, review anyway rather than skip silently.
+    if: >-
+      !cancelled() &&
+      needs.changes.outputs.docs_only != 'true' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-24.04
@@ -49,4 +87,6 @@ jobs:
           github_action_config.auto_improve: "false"
           # New pushes: review again (the review comment is updated in place).
           github_action_config.handle_push_trigger: "true"
-          github_action_config.push_commands: '["/review"]'
+          # A cheaper model than the first review. It is an argument of the
+          # command because .pr_agent.toml overrides environment variables.
+          github_action_config.push_commands: '["/review --config.model=openrouter/deepseek/deepseek-v4-flash-0731"]'

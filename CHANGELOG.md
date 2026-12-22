@@ -8,6 +8,9 @@ entry that talks about removing existing behavior should be very rare.
 
 ### Changed
 
+* **Cheaper automatic PR reviews** (`.github/workflows/pr-review.yml`,
+  `docs/pr-review.md`): PRs that change only documentation are not reviewed,
+  and reviews after a push use DeepSeek V4 Flash instead of V4 Pro.
 * **Lint/typecheck baseline** (#8): fixed the pre-existing ruff and mypy
   (strict) errors so `make lint` and `make typecheck` are clean. No behavior
   change; `MessageType` stays `(str, Enum)` (StrEnum evaluated in #7).
