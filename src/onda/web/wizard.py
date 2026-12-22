@@ -38,6 +38,7 @@ from ..interview import QUESTIONS, Interview, InterviewError
 from ..llm import LLMBackend, make_backend
 from ..llm_guard import (
     LLMEndpointBlocked,
+    LLMHostMalformed,
     Resolver,
     check_llm_endpoint,
     classify_host,
@@ -325,7 +326,12 @@ class WizardService:
 
         backend, url = self._parse(backend, url)
         host = normalize_host(httpx.URL(url).host)
-        tier = await anyio.to_thread.run_sync(lambda: classify_host(host, resolve=self._resolve))
+        try:
+            tier = await anyio.to_thread.run_sync(
+                lambda: classify_host(host, resolve=self._resolve)
+            )
+        except LLMHostMalformed:  # what _parse lets through, e.g. rejected by the resolver
+            raise WizardError("bad_url") from None
         out: dict[str, Any] = {"backend": backend, "url": url, "host": host, "tier": tier}
         try:
             await self._guard(url)
@@ -361,14 +367,17 @@ class WizardService:
     async def _guard(self, url: str) -> None:
         s = self.settings
         confirmations = self.profile.confirmed_llm_hosts()
-        await anyio.to_thread.run_sync(
-            lambda: check_llm_endpoint(
-                url,
-                allow_remote=s.allow_remote_llm,
-                confirmations=confirmations,
-                resolve=self._resolve,
+        try:
+            await anyio.to_thread.run_sync(
+                lambda: check_llm_endpoint(
+                    url,
+                    allow_remote=s.allow_remote_llm,
+                    confirmations=confirmations,
+                    resolve=self._resolve,
+                )
             )
-        )
+        except LLMHostMalformed:  # not "needs_confirmation": nothing to confirm
+            raise WizardError("bad_url") from None
 
     async def models(self, backend: Any, url: Any) -> dict[str, Any]:
         """Models offered by an endpoint the guard allows (probing is a request too)."""

@@ -7,6 +7,7 @@ httpx.MockTransport.
 from __future__ import annotations
 
 import json
+import socket
 from collections.abc import Callable
 from typing import Any
 
@@ -21,7 +22,12 @@ from onda.llm import (
     make_backend,
     preflight_endpoint,
 )
-from onda.llm_guard import LLMEndpointBlocked, check_llm_endpoint, classify_host
+from onda.llm_guard import (
+    LLMEndpointBlocked,
+    LLMHostMalformed,
+    check_llm_endpoint,
+    classify_host,
+)
 
 FAKE_DNS = {
     "gpu-box.lan": ["192.168.1.50"],
@@ -77,6 +83,110 @@ def fake_resolve(host: str) -> list[str]:
 )
 def test_classify_host(host: str, tier: str) -> None:
     assert classify_host(host, resolve=fake_resolve) == tier
+
+
+# ---- Malformed hosts --------------------------------------------------------
+
+LABEL_64 = "a" * 64
+NAME_OVER_253 = ("a" * 60 + ".") * 5 + "local"
+
+MALFORMED_HOSTS = [
+    "a..b",
+    "a..local",
+    ".a.local",
+    "a..localhost",  # was loopback: the resolver never saw it
+    ".localhost",
+    "localhost..",
+    "..",
+    f"{LABEL_64}.local",
+    f"{LABEL_64}.localhost",
+    NAME_OVER_253,
+    "xn--a.local",  # invalid punycode
+    "box.xn--a.local",
+    "xn--.localhost",
+    "\u2603.localhost",  # a symbol, not allowed by IDNA 2008
+    "\u00e9_x.local",
+    "x y.local",
+    "x!.local",
+    "x\x00.localhost",
+    "-a.local",
+    "a-.local",
+    "127.0.0.1%evil.example",  # IPv4 has no zone id: was loopback
+    "192.168.1.1%eth0",
+]
+
+
+@pytest.mark.parametrize("host", MALFORMED_HOSTS)
+def test_malformed_host_refused_before_resolving(host: str) -> None:
+    def no_dns(name: str) -> list[str]:
+        raise AssertionError("a malformed name must not reach the resolver")
+
+    with pytest.raises(LLMHostMalformed):
+        classify_host(host, resolve=no_dns)
+
+
+@pytest.mark.parametrize("host", MALFORMED_HOSTS)
+def test_malformed_host_refused_whatever_was_confirmed(host: str) -> None:
+    with pytest.raises(LLMEndpointBlocked):
+        _check(f"http://{host}:8080/v1", allow_remote=True, conf={host: "public"})
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["http://a:b:c/", "http://[::1/", "http://user:s3cret@xn--a/"],
+)
+def test_malformed_url_refused_without_echoing_it(url: str) -> None:
+    with pytest.raises(LLMEndpointBlocked) as ei:
+        _check(url, allow_remote=True)
+    assert "s3cret" not in str(ei.value)
+
+
+@pytest.mark.parametrize(
+    ("host", "asked"),
+    [
+        ("my_ollama.local", "my_ollama.local"),  # Docker-style names stay valid
+        ("a" * 63 + ".local", "a" * 63 + ".local"),
+        ("m\u00fcnchen.local", "xn--mnchen-3ya.local"),
+        ("xn--mnchen-3ya.local", "xn--mnchen-3ya.local"),
+        ("stra\u00dfe.local", "xn--strae-oqa.local"),  # as httpx, not "strasse"
+        ("box.local.", "box.local"),
+    ],
+)
+def test_valid_names_are_resolved_as_httpx_connects(host: str, asked: str) -> None:
+    seen: list[str] = []
+
+    def spy(name: str) -> list[str]:
+        seen.append(name)
+        return ["192.168.1.9"]
+
+    assert classify_host(host, resolve=spy) == "lan"
+    assert seen == [asked]
+    assert httpx.URL(f"http://{host}/").raw_host.decode().rstrip(".") == asked
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        UnicodeError("label empty or too long"),
+        ValueError("embedded null character"),
+        socket.gaierror(socket.EAI_FAIL, "non-recoverable failure"),
+    ],
+)
+def test_name_rejected_by_the_resolver_is_refused(error: Exception) -> None:
+    def reject(name: str) -> list[str]:
+        raise error
+
+    with pytest.raises(LLMHostMalformed):
+        classify_host("box.local", resolve=reject)
+
+
+@pytest.mark.parametrize("code", [socket.EAI_NONAME, socket.EAI_AGAIN])
+def test_name_not_found_keeps_its_tier(code: int) -> None:
+    def not_found(name: str) -> list[str]:
+        raise socket.gaierror(code, "not found")
+
+    assert classify_host("box.local", resolve=not_found) == "lan"
+    assert classify_host("box.example", resolve=not_found) == "public"
 
 
 # ---- Decisions --------------------------------------------------------------
@@ -366,3 +476,24 @@ def test_preflight(tmp_path: Any) -> None:
             ),
             resolve=fake_resolve,
         )
+
+
+@pytest.mark.parametrize("url", ["http://a..b:8080/v1", "http://xn--a/v1", "http://a:b:c/v1"])
+def test_malformed_url_does_not_stop_the_node(tmp_path: Any, url: str) -> None:
+    from onda.node import Node
+
+    s = _settings(tmp_path, llm_backend="openai_compat", openai_compat_url=url)
+    with pytest.raises(LLMEndpointBlocked):
+        preflight_endpoint(s)  # the real resolver: nothing to look up
+    node = Node(s)
+    node._preflight_llm()  # logs llm.endpoint_blocked, does not raise
+
+
+@pytest.mark.trio
+async def test_malformed_host_blocked_before_any_http(tmp_path: Any) -> None:
+    rec = Recorder(_ok_openai)
+    s = _settings(tmp_path, llm_backend="openai_compat", openai_compat_url="http://a..localhost/v1")
+    backend = OpenAICompatBackend(s, transport=httpx.MockTransport(rec), resolve=fake_resolve)
+    with pytest.raises(LLMEndpointBlocked):
+        await _complete(backend)
+    assert rec.requests == []
