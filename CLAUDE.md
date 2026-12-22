@@ -18,15 +18,18 @@ the start: a local AI that knows its owner and keeps track of how their
 projects are going, usable from the phone on the LAN, with an identity ready
 for the network. The .deb stays, for Debian/Ubuntu and mini PCs.
 
+Principle: **no proprietary component between the phone and the node.**
+
 Milestones, in order:
 
 1. M0 spike (done), M1 .deb + systemd (merged, **not yet verified on
    hardware**, issue #13), M2 local LLM guard + memory provenance +
    interview + web access + wizard (done: #16, #28, #36).
-2. One-command installer on top of Ollama.
+2. Minimal chat page (one conversation, streaming, no memory yet), then the
+   one-command installer on top of Ollama (plan: `docs/v0.3-installer.md`).
 3. M3 chat and memory organised by project.
 4. M3b first explorer (web only).
-5. M4 remote access through a relay.
+5. M4 remote access through a relay, including pairing the phone.
 
 M5 (ISO image) is **PARKED**.
 
@@ -167,8 +170,17 @@ systemd unit, major dependency updates. The paths are in
     event loop (raised by the reviewer on #36, finding 8). Open the issue
     with the call sites; fix in one later PR for the whole node.
 
-(c) **Plan: one-command installer on top of Ollama.** Write the plan, then
-    stop for Leonardo's decisions. Requirements:
+(c) **One-command installer on top of Ollama.** Plan in
+    `docs/v0.3-installer.md` (#41); Leonardo's decisions: 1a, 2b, 3b, 4b,
+    5c, 6a, 7a, 8a (section 2 of the plan). In order:
+    1. PR: minimal chat page (decision 1a), before the installer.
+    2. First technical test: `fastecdsa` wheels with GMP inside, built by
+       us for every supported system, Intel Mac included (5c: no security
+       library held back).
+    3. Then the installer PRs of section 5 of the plan.
+    Decision 3b applies to the .deb too: peer-to-peer network off by
+    default (`ONDA_HOST=127.0.0.1`, `ONDA_ENABLE_MDNS=false` in its
+    `onda.env`) until v0.4. Requirements:
     - A single command leads to a working node: it detects Ollama and the
       models already downloaded, creates identity and configuration, starts
       the node and opens the web UI.
@@ -176,7 +188,7 @@ systemd unit, major dependency updates. The paths are in
     - Documented uninstall that does not touch the memory unless asked to.
     - **PASS:** on a Mac with Ollama installed and on a clean Debian, from
       the command to the first answer in chat in less than 5 minutes (model
-      already downloaded).
+      already downloaded). Leonardo's Mac is an Intel Mac.
 
 (d) **Plan: M3, chat and memory by project.** Write the plan, then stop for
     Leonardo's decisions. Requirements:
