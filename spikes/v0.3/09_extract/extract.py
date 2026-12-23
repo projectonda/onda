@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 URL = "http://127.0.0.1:11434"
+AGAIN = "What was done is saved: run the same command again to go on, or choose with --models."
 MODELS = ["qwen2.5:3b", "qwen2.5:7b", "qwen2.5:1.5b"]
 KINDS = ["web", "tried", "stated", "decision"]
 OUTCOMES = ["none", "works", "fails", "partial"]
@@ -252,8 +253,13 @@ def call(path: str, body: object = None) -> dict[str, Any]:
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     data = None if body is None else json.dumps(body).encode()
     request = urllib.request.Request(URL + path, data=data, headers={"content-type": "application/json"})
-    with opener.open(request, timeout=1800) as r:
-        out: dict[str, Any] = json.load(r)
+    try:
+        with opener.open(request, timeout=1800) as r:
+            out: dict[str, Any] = json.load(r)
+    except urllib.error.HTTPError as exc:  # for example: not enough memory for the model
+        raise SystemExit(f"\nOllama refused {path}: {exc} {exc.read().decode(errors='replace')}\n{AGAIN}") from None
+    except (OSError, ValueError) as exc:  # URLError is an OSError
+        raise SystemExit(f"\nOllama does not answer at {URL}: {exc}\n{AGAIN}") from None
     return out
 
 
@@ -319,9 +325,15 @@ def words(text: str) -> str:
     return " ".join(re.findall(r"\w+", plain))
 
 
-def refusal(e: dict[str, Any], owner: list[str]) -> str | None:
+FIELDS = ("quote", "idea", "kind", "outcome", "url")
+
+
+def refusal(e: Any, owner: list[str]) -> str | None:
     """The check in code: why this entry must not be stored."""
 
+    # An Ollama too old for JSON schemas can leave fields out.
+    if not isinstance(e, dict) or not all(isinstance(e.get(k), str) for k in FIELDS):
+        return "malformed"
     quote = words(e["quote"])
     if len(quote.split()) < 2 or not any(f" {quote} " in f" {words(m)} " for m in owner):
         return "quote is not the owner's"
@@ -341,6 +353,8 @@ def run_case(model: str, case: dict[str, Any], ctx: int) -> dict[str, Any]:
     out: dict[str, Any] = {"case": case["name"], "calls": [first], "kept": [], "refused": [], "links": []}
     try:
         entries = json.loads(first["text"])["entries"]
+        if not isinstance(entries, list):
+            raise TypeError
     except (ValueError, KeyError, TypeError):
         out["broken"] = True
         return out
@@ -350,7 +364,7 @@ def run_case(model: str, case: dict[str, Any], ctx: int) -> dict[str, Any]:
         if why is None and words(e["idea"]) in seen:
             why = "duplicate"
         if why is not None:
-            out["refused"].append({**e, "why": why})
+            out["refused"].append({"entry": e, "why": why})
             continue
         seen.add(words(e["idea"]))
         out["kept"].append(e)
@@ -460,11 +474,8 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=Path.home() / "Desktop")
     args = parser.parse_args()
 
-    try:
-        have = {m["name"] for m in call("/api/tags")["models"]}
-        version = call("/api/version").get("version", "?")
-    except (urllib.error.URLError, OSError) as exc:
-        raise SystemExit(f"Ollama does not answer at {URL}: {exc}") from None
+    have = {m["name"] for m in call("/api/tags")["models"]}
+    version = call("/api/version").get("version", "?")
     models = [m for m in args.models if m in have]
     for m in args.models:
         if m not in have:
