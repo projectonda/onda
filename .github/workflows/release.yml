@@ -1,15 +1,21 @@
 # Files of a release for the one-command installer (docs/release.md): wheels,
-# lock files with hashes, checksums. It publishes nothing: the result is a
-# workflow artifact, and creating the GitHub release stays a manual step.
+# lock files with hashes, checksums. The result is a workflow artifact.
 #
 #   by hand (Actions -> release files -> Run workflow, on main): also signs
-#     the files with a GitHub build attestation;
+#     the files with a GitHub build attestation, and with "publish" ticked
+#     makes a pre-release of them once every test of the run has passed.
+#     Final releases stay a manual step;
 #   on pull requests that touch these files: same build and install tests,
-#     no attestation.
+#     no attestation, nothing published.
 name: release files
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the files as a pre-release (creates the tag)
+        type: boolean
+        default: false
   pull_request:
     paths:
       - .github/workflows/release.yml
@@ -22,7 +28,8 @@ permissions:
 
 concurrency:
   group: release-files-${{ github.ref }}
-  cancel-in-progress: true
+  # Never stop a run that may be publishing.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CIBUILDWHEEL_VERSION: "4.3.5"
@@ -298,3 +305,28 @@ jobs:
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: release/*
+
+  # The only job that can write to the repository. It builds nothing: it
+  # uploads the files that the jobs above built, tested and signed.
+  publish:
+    name: publish the pre-release
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish
+    needs: [install, attest]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: packaging/release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - run: bash packaging/release/publish.sh release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT: ${{ github.sha }}

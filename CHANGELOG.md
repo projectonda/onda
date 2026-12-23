@@ -53,6 +53,10 @@ entry that talks about removing existing behavior should be very rare.
 
 ### Added
 
+* **Pre-releases published by the release workflow**
+  (`.github/workflows/release.yml`, `packaging/release/publish.sh`,
+  `docs/release.md`): only when asked, by hand, on `main`, after every install
+  test of the run has passed. Final releases stay manual.
 * **One-command installer on top of Ollama** (item 4 of
   `docs/v0.3-installer.md`; `packaging/install/install.sh`,
   `src/onda/local_install.py`, `docs/install.md`): macOS and Linux, in the
