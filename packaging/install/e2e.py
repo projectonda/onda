@@ -161,6 +161,13 @@ def main(release: Path) -> None:
     assert len(list((SHARE / "versions").iterdir())) == 1
     request("/api/login", {"password": PASSWORD}).read()
 
+    step("without the link `current` a new run repairs the installation")
+    (SHARE / "current").unlink()
+    r = install(release)
+    assert r.returncode == 0
+    assert did() == first
+    request("/api/login", {"password": PASSWORD}).read()
+
     step("uninstall leaves the data, and the service does not come back")
     names = ("onda.env", "default/identity.json", "default/wizard.json")
     before = {n: (DATA / n).read_bytes() for n in names}
