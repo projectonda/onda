@@ -8,6 +8,6 @@ import `Node`, `OndaSettings`, and the protocol message classes.
 
 from __future__ import annotations
 
-__version__ = "0.3.0.dev0"
+__version__ = "0.3.0.dev1"
 __protocol_id__ = "/onda/1.0.0"  # libp2p stream protocol identifier
 __jsonld_context__ = "https://projectonda.com/ns/onda/v1"

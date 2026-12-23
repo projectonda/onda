@@ -8,6 +8,17 @@ entry that talks about removing existing behavior should be very rare.
 
 ### Changed
 
+* **Version is now `0.3.0.dev1`**, for the second pre-release.
+* **Installer and page: go on from the phone with a QR code**
+  (`docs/install.md`): in the terminal and on the page, with the setup code
+  only until the setup is completed; installer messages in Italian on an
+  Italian system; the page names commands that exist on that installation.
+* **Installer: repairs an installation without its `current` link**
+  (`packaging/install/install.sh`): it stopped at "port already in use",
+  because the port was used by that same Onda.
+* **Intel Mac: no more OpenSSL warning at every command**
+  (`packaging/release/build-openssl-macos.sh`): our OpenSSL lacked a part that
+  `cryptography` looks for at start; built like the upstream wheels now.
 * **Automatic PR review: no more empty or skipped reviews**
   (`.github/workflows/pr-review.yml`, `.pr_agent.toml`, `docs/pr-review.md`):
   higher output limit for the cheaper model, V4 Pro when a model gives no

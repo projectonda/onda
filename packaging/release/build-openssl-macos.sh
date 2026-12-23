@@ -16,8 +16,9 @@ echo "$OPENSSL_SHA256  $archive" | shasum -a 256 -c
 tar -xzf "$archive"
 cd "openssl-${OPENSSL_VERSION}"
 # Options as in the upstream wheels: static, no compression, no engines or
-# loadable modules (nothing is read from the user's disk).
+# loadable modules (nothing is read from the user's disk). Not `no-legacy`:
+# cryptography looks for the legacy provider at every start and warns without.
 ./Configure darwin64-x86_64-cc --prefix=/tmp/openssl --libdir=lib --openssldir=/tmp/openssl \
-    no-shared no-zlib no-comp no-module no-legacy no-tests no-docs
+    no-shared no-zlib no-comp no-module no-tests no-docs
 make -j"$(sysctl -n hw.ncpu)"
 make install_sw

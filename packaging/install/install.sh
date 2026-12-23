@@ -149,10 +149,13 @@ check_system() {
             "$(t "They are needed to check the downloads." "Servono a controllare i file scaricati.")"
     fi
 
+    # The link `current` can be missing or broken; the program is still ours,
+    # and it may be what uses the ports. Installing again writes the link.
     installed=0
-    if [ -e "$share/current" ]; then
-        installed=1
-    else
+    for python in "$share"/current/bin/python "$share"/versions/*/bin/python; do
+        [ ! -x "$python" ] || installed=1
+    done
+    if [ "$installed" = 0 ]; then
         for port in "$WEB_PORT" "$P2P_PORT"; do
             ! port_busy "$port" || die \
                 "$(t "port $port is already in use." "la porta $port è già occupata.")" \
