@@ -20,6 +20,7 @@ Each result in the spike doc names the command that reproduces it.
 | `04_browser/` | PyNaCl ↔ tweetnacl interop | `make crypto-interop` |
 | `05_browser_libp2p/` | js-libp2p in real browsers (WebRTC, WebTransport, WS + relay) | `make browser`, `make browser-all`, `make features` |
 | `06_option_b/` | Option B prototype (single process) | `make option-b` |
+| `09_extract/` | M3: can a small local model extract entries, projects and links? | `python 09_extract/extract.py --quick`, see `docs/v0.3-m3.md`, section 5 |
 | `07_bench/` | Ollama CPU benchmark for the N150 (deferred) | `bash 07_bench/bench_llm.sh` on the device |
 
 Setup: `make setup` creates isolated venvs (`.venv060`, `.venv081`) and
