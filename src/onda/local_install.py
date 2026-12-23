@@ -590,6 +590,28 @@ def installed_here(paths: Paths, prefix: Path | None = None) -> bool:
     return paths.versions.resolve() in prefix.resolve().parents
 
 
+def owner_commands(paths: Paths, prefix: Path | None = None) -> dict[str, str]:
+    """What the page tells the owner to type, for this kind of installation.
+
+    Shown before the login too: `~`, not the path with the owner's name.
+    """
+
+    if installed_here(paths, prefix):
+        if paths.platform == "darwin":
+            restart = f"launchctl kickstart -k gui/$(id -u)/{LABEL}"
+        else:
+            restart = "systemctl --user restart onda"
+        return {"onda": "~/.local/bin/onda", "env_file": "~/.onda/onda.env", "restart": restart}
+    prefix = Path(sys.prefix) if prefix is None else prefix
+    if prefix.is_relative_to("/opt/onda"):  # the .deb
+        return {
+            "onda": "sudo -u onda onda",
+            "env_file": "/etc/onda/onda.env",
+            "restart": "sudo systemctl restart onda",
+        }
+    return {"onda": "onda", "env_file": ".env", "restart": "onda start"}
+
+
 def uninstall(
     paths: Paths,
     *,

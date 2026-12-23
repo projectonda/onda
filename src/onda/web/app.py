@@ -55,6 +55,7 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
 from importlib import resources
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -65,6 +66,7 @@ from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from ..local_install import Paths, owner_commands
 from ..phone import page_url, qr_svg, with_setup_code
 from .auth import (
     Authenticator,
@@ -264,6 +266,7 @@ Handler = Callable[[Request], Awaitable[Response]]
 
 def build_app(ctx: WebContext, *, allowed_hosts: frozenset[str] = frozenset()) -> ASGIApp:
     store = ctx.auth.store
+    commands = owner_commands(Paths(Path.home()))
 
     def logged_in(request: Request) -> bool:
         return store.check_session(
@@ -307,6 +310,7 @@ def build_app(ctx: WebContext, *, allowed_hosts: frozenset[str] = frozenset()) -
                 "setup_required": ctx.auth.setup_required,
                 "authenticated": logged_in(request),
                 "node": ctx.node_name,
+                "commands": commands,
             }
         )
 

@@ -13,6 +13,7 @@
     texts: {},
     screen: "loading",
     node: "",
+    commands: {}, // what to type on this kind of installation ({onda}, ...)
     target: null, // {backend, url, models}
     llm: null, // last GET /api/llm
     interviewOpen: false, // some interview questions have no answer yet
@@ -44,7 +45,7 @@
     let text = table[key];
     if (text === undefined) text = (state.texts.en || {})[key];
     if (text === undefined) return key;
-    for (const [k, v] of Object.entries(vars || {})) {
+    for (const [k, v] of Object.entries({ ...state.commands, ...vars })) {
       text = text.split("{" + k + "}").join(String(v));
     }
     return text;
@@ -147,6 +148,8 @@
     const status = await api("GET", "/api/status");
     if (!status.ok) return showError(status.data);
     state.node = status.data.node;
+    state.commands = status.data.commands;
+    applyTexts();
     if (status.data.setup_required) return saved ? showSetup() : show("lang");
     if (!status.data.authenticated) return show("login");
     return route();

@@ -284,6 +284,23 @@ def test_script_and_program_choose_the_same_language(
     assert r.stdout.startswith("Uso:" if language == "it" else "Usage:")
 
 
+def test_the_page_names_commands_that_work_here() -> None:
+    mac, linux = li.Paths(Path("/Users/ada"), "darwin"), li.Paths(Path("/home/ada"), "linux")
+    on_mac = li.owner_commands(mac, mac.versions / "a")
+    assert on_mac["onda"] == "~/.local/bin/onda" and "launchctl" in on_mac["restart"]
+    on_linux = li.owner_commands(linux, linux.versions / "a")
+    assert "--user" in on_linux["restart"]
+    assert "ada" not in str([on_mac, on_linux])  # shown before the login
+    deb = li.owner_commands(linux, Path("/opt/onda/venv"))
+    assert deb["onda"] == "sudo -u onda onda" and deb["env_file"] == "/etc/onda/onda.env"
+    assert li.owner_commands(linux, Path("/home/ada/onda/.venv"))["onda"] == "onda"
+
+    # Nothing written in the texts themselves, and every placeholder is known.
+    texts = (ROOT / "src/onda/web/static/i18n.json").read_text()
+    assert not re.search(r"sudo|/etc/onda|systemctl", texts)
+    assert {"{onda}", "{env_file}", "{restart}"} <= set(re.findall(r"\{\w+\}", texts))
+
+
 # ---- Uninstall --------------------------------------------------------------------
 
 
