@@ -262,7 +262,9 @@ jobs:
       - name: Compiled dependencies and command line work
         run: |
           cd "$RUNNER_TEMP" # not the checkout: import the installed onda
-          venv/bin/python "$GITHUB_WORKSPACE/packaging/release/smoke.py"
+          # The owner would see this warning at every command.
+          venv/bin/python -W "error:OpenSSL 3's legacy provider" \
+            "$GITHUB_WORKSPACE/packaging/release/smoke.py"
           venv/bin/onda --help >/dev/null
       - name: A wrong hash stops the install
         run: |
