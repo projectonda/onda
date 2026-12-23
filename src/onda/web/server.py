@@ -57,6 +57,8 @@ class WebUI:
                 clock=clock,
                 wizard=wizard,
                 chat=chat,
+                web_host=settings.web_host,
+                web_port=settings.web_port,
             ),
             allowed_hosts=frozenset(h.strip().rstrip(".").lower() for h in settings.web_allowed_hosts),
         )

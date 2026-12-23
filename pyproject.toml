@@ -58,7 +58,8 @@ all-transports = ["bleak>=0.21", "bless>=0.2.6", "pywifi>=1.1.12"]
 # user or a headless v0.2 node installs nothing new; the .deb installs it.
 # starlette on hypercorn's trio worker: same event loop as libp2p and IPC
 # (decision and evidence in docs/v0.3-spike.md, section 3).
-web = ["starlette>=0.40", "hypercorn[trio]>=0.17", "argon2-cffi>=23.1"]
+# segno: QR codes to go on from the phone (pure Python, no dependencies).
+web = ["starlette>=0.40", "hypercorn[trio]>=0.17", "argon2-cffi>=23.1", "segno>=1.6"]
 
 dev = [
   "pytest>=8.0",
@@ -74,6 +75,7 @@ dev = [
   "starlette>=0.40",
   "hypercorn[trio]>=0.17",
   "argon2-cffi>=23.1",
+  "segno>=1.6",
 ]
 
 [project.scripts]

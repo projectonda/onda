@@ -13,7 +13,9 @@ curl -fsSL https://github.com/projectonda/onda/releases/latest/download/install.
 
 It asks which model to use, if you have several, and whether the page should
 open from your phone too. Then the browser opens: choose a password and write
-the first message. No administrator password is ever asked: **do not use
+the first message. If you said yes to the phone, the terminal and the page
+show a QR code: scan it and go on from there instead. The messages are in
+Italian when the system is, otherwise in English. No administrator password is ever asked: **do not use
 `sudo`.**
 
 To read the script first, download it, open it, and run `sh install.sh`.
@@ -87,6 +89,15 @@ gh attestation verify install.sh --repo projectonda/onda
   which one is in use, so a failed update can go back.
 - *One question for the phone, default no:* the page is plain HTTP (decision
   D4), so opening it to the network is a choice of the owner.
+- *The QR code holds the setup code* only until the setup is completed, then
+  only the address. The page draws it with the code it received from the
+  installer; the server never gives the code out, because before the setup
+  anybody on the network can open the page. It goes after `#`, which browsers
+  do not send. `segno` draws it: pure Python, no dependencies. *Alternatives:*
+  a JavaScript library (code to copy into the repository and keep updated), an
+  online service (it would see the code).
+- *Adding `~/.local/bin` to the PATH:* no, it would edit the owner's shell
+  files. The last lines show the full path of the command when it is needed.
 - *Settings of the terminal (`ONDA_*` variables):* ignored by the installer.
   The service would not see them, and the result would differ from what was
   tested.

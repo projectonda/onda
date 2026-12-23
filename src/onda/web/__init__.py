@@ -1,6 +1,6 @@
 """v0.3 web UI (M2 web part): setup, login, and later the first-boot wizard.
 
-Needs the `onda[web]` extra (starlette, hypercorn, argon2-cffi). Nothing in
+Needs the `onda[web]` extra (starlette, hypercorn, argon2-cffi, segno). Nothing in
 here is imported unless `OndaSettings.web_enabled` is true, so a node
 without the extra behaves exactly as v0.2.
 

@@ -230,7 +230,9 @@ def test_production_hasher_uses_rfc9106_low_memory_profile(web_settings: OndaSet
 async def test_setup_flow(web: WebUI) -> None:
     async with _client(web) as c:
         r = await c.get("/api/status")
-        assert r.json() == {"setup_required": True, "authenticated": False, "node": "casa"}
+        body = r.json()
+        assert set(body.pop("commands")) == {"onda", "env_file", "restart"}
+        assert body == {"setup_required": True, "authenticated": False, "node": "casa"}
         assert (await c.post("/api/login", json={"password": GOOD})).status_code == 409
 
         r = await c.post("/api/setup", json={"setup_code": "ZZZZ-ZZZZ", "password": GOOD})
