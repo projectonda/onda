@@ -2,7 +2,8 @@
 
 Status: item 3 of `docs/v0.3-installer.md`. The workflow
 `.github/workflows/release.yml` builds everything the one-command installer
-downloads. **It publishes nothing**: creating a release stays a manual step.
+downloads. It can publish them as a **pre-release**, only if asked to; a final
+release stays a manual step.
 
 ## What comes out
 
@@ -41,7 +42,20 @@ install test needs a real one: if none is available that job fails, the files
 are not signed, and the workflow must be run again. The other systems are
 tested anyway.
 
-## Making a release
+## Making a pre-release
+
+Actions → *release files* → *Run workflow* on `main`, with *Publish* ticked.
+When every install test has passed and the files are signed, the `publish` job
+creates the tag `v<version>` on that commit and uploads those same files
+(`packaging/release/publish.sh`, description in `prerelease-notes.md`). It
+refuses a final version (`0.3.0`) and a tag that already exists. It is the
+only job with write access to the repository.
+
+If one test fails or GitHub has no free Mac, nothing is published: use
+*Re-run failed jobs*. If `main` gets a new commit meanwhile, GitHub may refuse
+to create the tag; start a new run.
+
+## Making a final release
 
 1. Actions → *release files* → *Run workflow* on `main`. This run also signs
    the files with a GitHub build attestation.
@@ -70,5 +84,9 @@ tested anyway.
 - *Distro GMP on Linux* (as in the first test): works, but two GMP versions
   would mean two sources to publish.
 - *Static GMP:* smaller, but the LGPL asks that the user can replace it.
-- *Publishing the release from the workflow:* rejected, it would need write
-  access to the repository and skip the maintainer.
+- *Publishing from the workflow:* at first rejected, because it needs write
+  access. Now accepted for pre-releases: only the last job has that access,
+  only when started by hand on `main`, and what is published is exactly what
+  was tested, with no copy through someone's computer. Not for final releases.
+- *Publishing when a tag is pushed:* rejected, the tag would exist before the
+  tests had passed.

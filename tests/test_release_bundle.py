@@ -99,9 +99,11 @@ def test_build_scripts_check_what_they_download(script: str) -> None:
     assert text.index("-a 256 -c") < text.index("tar -x")
 
 
-def test_workflow_publishes_nothing_and_pins_actions() -> None:
+def test_workflow_jobs_cannot_write_and_actions_are_pinned() -> None:
     text = WORKFLOW.read_text(encoding="utf-8")
-    assert "contents: write" not in text
+    # Only the last job may (see test_release_publish.py).
+    before_publish = text[: text.index("\n  publish:\n")]
+    assert "contents: write" not in before_publish
     assert "secrets." not in text
     for ref in re.findall(r"uses: (\S+)", text):
         assert re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", ref), ref
