@@ -226,7 +226,9 @@ systemd unit, major dependency updates. The paths are in
       ("a che punto siamo con quella cosa del timecode?", i.e. "where are we
       with that timecode thing?") is linked to the right project; a
       correction becomes a `stated` entry; a deleted entry does not reappear
-      in the prompt; tests for extraction, assignment, use and deletion.
+      in the prompt; a conversation with nothing to remember (greetings,
+      questions) gives zero entries; tests for extraction, assignment, use and
+      deletion.
     - **PASS (links):** after a conversation in which a solution is tried,
       fails, and another one is chosen, memory holds the three entries
       (source, failed attempt, decision) linked to each other; a vague
