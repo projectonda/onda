@@ -28,7 +28,7 @@ Milestones, in order:
 2. Minimal chat page (one conversation, streaming, no memory yet), then the
    one-command installer on top of Ollama (plan: `docs/v0.3-installer.md`).
 3. M3 chat and memory organised by project.
-4. M3b first explorer (web only).
+4. M3b first Voyager (web only).
 5. M4 remote access through a relay, including pairing the phone.
 
 M5 (ISO image) is **PARKED**.
@@ -154,6 +154,10 @@ systemd unit, major dependency updates. The paths are in
 - M4: sudoers `/etc/sudoers.d/onda-relay` with NOPASSWD only for
   `systemctl start|stop|restart|status onda-relay`, validated with
   `visudo -c`.
+- The agent that keeps searching for the owner is called **Voyager**
+  (formerly "explorer"): in the docs, in the code (module `voyager`,
+  settings `ONDA_VOYAGER_*`) and in the UI. Italian UI wording: "i tuoi
+  Voyager", "manda un Voyager", "il Voyager è tornato con 2 risposte".
 - README Layout section: rewritten at the v0.3.0 tag, not before.
 
 ## Status and next steps (in order)
@@ -228,15 +232,15 @@ systemd unit, major dependency updates. The paths are in
       (source, failed attempt, decision) linked to each other; a vague
       question about why that choice was made is answered using those links.
 
-(e) **M3b, first explorer** (after M3). Requirements:
+(e) **M3b, first Voyager** (after M3). Requirements:
     - Tied to a project: "keep searching" on a question. Web only, on the
       owner's node, with a configurable, privacy-respecting search engine
       (self-hosted SearXNG as an option, no mandatory service). It stops
       when the node is off and resumes when it is back on.
     - Saves its findings as `web` entries in the project; notifies only when
       there is something new and relevant. Configurable limits on frequency
-      and number of explorers; pause and deletion from the UI.
-    - **PASS:** it finds and reports a new page published after the explorer
+      and number of Voyagers; pause and deletion from the UI.
+    - **PASS:** it finds and reports a new page published after the Voyager
       was created (test with a fake server); no notification when there is
       nothing new; it resumes after a restart.
 
