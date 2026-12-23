@@ -78,6 +78,9 @@ small, .muted { color: var(--muted); }
 .server { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
 .server h2 { font-size: 1rem; margin: 0 0 4px; }
 .server button { margin-top: 8px; }
+.phone { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; overflow-wrap: anywhere; }
+.phone p { margin: 0; }
+.phone img { width: min(15rem, 100%); border-radius: 8px; }
 details { margin: 16px 0; }
 summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
 blockquote { margin: 8px 0; padding: 8px 12px; border-left: 4px solid var(--line); background: var(--card); white-space: pre-wrap; }

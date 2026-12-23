@@ -115,7 +115,14 @@
     "interview.later": "Più tardi",
     "interview.later_help": "Puoi rispondere quando vuoi: le domande restano nel menu della conversazione.",
     "home.interview": "Rispondi alle domande",
-    "home.interview_invite": "Quando vuoi, ci sono alcune domande brevi per conoscerti."
+    "home.interview_invite": "Quando vuoi, ci sono alcune domande brevi per conoscerti.",
+    "phone.title": "Usalo anche dal telefono",
+    "phone.scan_setup": "Preferisci continuare dal telefono? Inquadra questo QR con la fotocamera: il codice di setup è già dentro.",
+    "phone.scan_code": "Preferisci continuare dal telefono? Inquadra questo QR con la fotocamera, poi scrivi lì il codice di setup.",
+    "phone.scan": "Inquadra questo QR con la fotocamera del telefono, poi entra con la tua password.",
+    "phone.network": "Il telefono deve essere sulla stessa rete di questo computer. La connessione non è cifrata: usala solo su una rete di cui ti fidi.",
+    "phone.local_only": "Ora Onda si apre solo da questo computer, oppure il computer non è collegato a una rete. Per aprirla anche dal telefono, ripeti il comando di installazione finendolo con: sh -s -- --lan",
+    "phone.setup_done": "La password è stata creata da un altro dispositivo. Entra con quella anche qui."
   },
   "en": {
     "app.title": "Onda",
@@ -233,6 +240,13 @@
     "interview.later": "Later",
     "interview.later_help": "You can answer whenever you like: the questions stay in the menu of the conversation.",
     "home.interview": "Answer the questions",
-    "home.interview_invite": "Whenever you like, there are a few short questions about you."
+    "home.interview_invite": "Whenever you like, there are a few short questions about you.",
+    "phone.title": "Use it on your phone too",
+    "phone.scan_setup": "Would you rather go on from your phone? Scan this QR code with the camera: the setup code is already in it.",
+    "phone.scan_code": "Would you rather go on from your phone? Scan this QR code with the camera, then type the setup code there.",
+    "phone.scan": "Scan this QR code with your phone's camera, then log in with your password.",
+    "phone.network": "The phone must be on the same network as this computer. The connection is not encrypted: use it only on a network you trust.",
+    "phone.local_only": "Onda opens only on this computer now, or the computer is not on a network. To open it on your phone too, run the install command again, ending it with: sh -s -- --lan",
+    "phone.setup_done": "The password was created on another device. Log in with it here too."
   }
 }

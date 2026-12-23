@@ -8,6 +8,7 @@ JSON API only in this step; the wizard pages arrive with the next PR.
   POST /api/logout
   GET  /api/session   200 if logged in, 401 otherwise
   POST /api/password  {current_password, new_password} (logged in)
+  POST /api/phone     {setup_code?}: address and QR code to go on from a phone
 
 Wizard (part 2; logged in, only when the node passes a WizardService):
 
@@ -49,6 +50,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import math
+import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
@@ -63,6 +65,7 @@ from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from ..phone import page_url, qr_svg, with_setup_code
 from .auth import (
     Authenticator,
     LoginThrottle,
@@ -214,6 +217,20 @@ def _client(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+# As in takeSetupCode (app.js): what fits after "#setup=".
+_SETUP_CODE = re.compile(r"[A-Za-z0-9-]{1,32}")
+
+
+def _is_loopback(client: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(client)
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped  # a dual-stack socket shows 127.0.0.1 this way
+    return ip.is_loopback
+
+
 @dataclass
 class WebContext:
     auth: Authenticator
@@ -224,6 +241,8 @@ class WebContext:
     clock: Callable[[], float] = time.time
     wizard: WizardService | None = None  # v0.3 part 2: None = wizard routes answer 503
     chat: ChatService | None = None  # v0.3 minimal chat: None = chat routes answer 503
+    web_host: str = "127.0.0.1"
+    web_port: int = 7466
 
 
 # Static files: a fixed list, read from the package at startup.
@@ -326,6 +345,28 @@ def build_app(ctx: WebContext, *, allowed_hosts: frozenset[str] = frozenset()) -
         r = JSONResponse({"ok": True})
         r.delete_cookie(SESSION_COOKIE, path="/", httponly=True, samesite="strict")
         return r
+
+    async def phone(request: Request) -> Response:
+        pending = ctx.auth.setup_required
+        if pending:
+            # Nobody can be logged in yet: only for a browser on this computer.
+            if not _is_loopback(_client(request)):
+                return _error(403, "this_computer_only")
+        elif not logged_in(request):
+            return _error(401, "not_logged_in")
+        data = await _read_json(request)
+        url = page_url(ctx.web_host, ctx.web_port)
+        if url is None:
+            return JSONResponse({"url": None})
+        # The page sends the setup code it already has. The server neither
+        # checks nor supplies it: whoever asks learns nothing about the real
+        # one, which only the installer and `onda setup-code` show.
+        code = data.get("setup_code")
+        if not (pending and isinstance(code, str) and _SETUP_CODE.fullmatch(code)):
+            code = None
+        return JSONResponse(
+            {"url": url, "qr": qr_svg(with_setup_code(url, code)), "with_code": code is not None}
+        )
 
     async def session(request: Request) -> Response:
         if not logged_in(request):
@@ -498,6 +539,7 @@ def build_app(ctx: WebContext, *, allowed_hosts: frozenset[str] = frozenset()) -
         Route("/api/logout", json_endpoint(logout), methods=["POST"]),
         Route("/api/session", json_endpoint(session), methods=["GET"]),
         Route("/api/password", json_endpoint(change_password), methods=["POST"]),
+        Route("/api/phone", json_endpoint(phone), methods=["POST"]),
     ]
     app = Starlette(routes=routes)
     return SecurityMiddleware(app, allowed_hosts=allowed_hosts)

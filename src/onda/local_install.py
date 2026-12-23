@@ -27,8 +27,8 @@ import json
 import os
 import plistlib
 import re
+import shlex
 import shutil
-import socket
 import subprocess
 import sys
 import time
@@ -36,7 +36,10 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from pathlib import Path
+
+from . import phone
 
 LABEL = "com.projectonda.onda"
 UNIT = "onda.service"
@@ -66,6 +69,26 @@ ONDA_WEB_HOST=127.0.0.1
 
 class InstallError(Exception):
     """Something the owner has to know; the message is shown as it is."""
+
+
+# ---- Language ---------------------------------------------------------------------
+
+
+@lru_cache(maxsize=1)
+def system_language() -> str:
+    """"it" or "en". Same rules as `find_language` in install.sh."""
+
+    wanted = os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES") or ""
+    if not wanted and sys.platform == "darwin":
+        # The language chosen in System Settings; LANG can follow the region.
+        found = _call("defaults", "read", "-g", "AppleLanguages").stdout
+        wanted = found.strip(' ()"\n')
+    wanted = wanted or os.environ.get("LANG", "")
+    return "it" if wanted.startswith("it") else "en"
+
+
+def tr(en: str, it: str) -> str:
+    return it if system_language() == "it" else en
 
 
 @dataclass(frozen=True)
@@ -176,7 +199,12 @@ def check_command_is_ours(paths: Paths) -> None:
     except (OSError, UnicodeDecodeError):
         ours = False
     if not ours:
-        raise InstallError(f"{path} already exists and is not from this installer. Move it away.")
+        raise InstallError(
+            tr(
+                f"{path} already exists and is not from this installer. Move it away.",
+                f"{path} esiste già e non è di questo installatore. Spostalo.",
+            )
+        )
 
 
 def unit_text(paths: Paths) -> str:
@@ -232,7 +260,9 @@ def _call(*cmd: str) -> subprocess.CompletedProcess[str]:
 def _must(*cmd: str) -> None:
     r = _call(*cmd)
     if r.returncode != 0:
-        raise InstallError(f"`{' '.join(cmd)}` failed: {(r.stderr or r.stdout).strip()}")
+        raise InstallError(
+            f"`{' '.join(cmd)}` {tr('failed', 'non è riuscito')}: {(r.stderr or r.stdout).strip()}"
+        )
 
 
 def _domain() -> str:
@@ -251,7 +281,12 @@ def stop_service(paths: Paths, *, sleep: Callable[[float], None] = time.sleep) -
         if _call("launchctl", "print", f"{_domain()}/{LABEL}").returncode != 0:
             return
         sleep(0.5)
-    raise InstallError("Onda does not stop. Restart the computer and try again.")
+    raise InstallError(
+        tr(
+            "Onda does not stop. Restart the computer and try again.",
+            "Onda non si ferma. Riavvia il computer e riprova.",
+        )
+    )
 
 
 def start_service(paths: Paths) -> None:
@@ -359,25 +394,16 @@ def _save_model(model: str) -> None:
         wizard_config.save(path, replace(old, llm=llm, llm_tested_at=None))
 
 
-def _lan_address() -> str | None:
-    """This computer's address on the network (no packet is sent)."""
+def _open_browser(paths: Paths, url: str) -> bool:
+    """True when a browser was asked to open the page."""
 
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-        try:
-            s.connect(("192.0.2.1", 9))  # documentation address, never reached
-            address = str(s.getsockname()[0])
-        except OSError:
-            return None
-    return None if address.startswith("127.") else address
-
-
-def _open_browser(paths: Paths, url: str) -> None:
     if paths.platform == "darwin":
-        _call("open", url)
-    elif (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")) and shutil.which(
+        return _call("open", url).returncode == 0
+    if (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")) and shutil.which(
         "xdg-open"
     ):
-        _call("xdg-open", url)
+        return _call("xdg-open", url).returncode == 0
+    return False
 
 
 def finish(
@@ -392,7 +418,12 @@ def finish(
     """Configure and start `version`; put the previous one back if it fails."""
 
     if version.parent != paths.versions:
-        raise InstallError("this program was not prepared by the installer")
+        raise InstallError(
+            tr(
+                "this program was not prepared by the installer",
+                "questo programma non è stato preparato dall'installatore",
+            )
+        )
     check_command_is_ours(paths)
     previous = paths.current.resolve() if paths.current.is_symlink() else None
     if previous is not None and not previous.exists():
@@ -403,12 +434,16 @@ def finish(
     try:
         _activate(paths, version, model=model, web_host=web_host, say=say)
     except BaseException as exc:
-        say("Putting things back ...")
+        say(tr("Putting things back ...", "Rimetto tutto com'era ..."))
         try:
             note = _go_back(paths, previous)
         except (InstallError, OSError) as second:
             # Both: the first says what went wrong, the second what is left.
-            note = f"Putting things back failed too: {second}\nYour data in {paths.data} is kept."
+            note = tr(
+                f"Putting things back failed too: {second}\nYour data in {paths.data} is kept.",
+                f"Anche il ripristino non è riuscito: {second}\n"
+                f"I tuoi dati in {paths.data} sono conservati.",
+            )
         if isinstance(exc, (InstallError, OSError)):
             raise InstallError(f"{exc}\n{note}") from exc
         raise
@@ -421,11 +456,13 @@ def _go_back(paths: Paths, previous: Path | None) -> str:
         stop_service(paths)
         _point_current_to(paths, previous)
         start_service(paths)
-        return "The previous version is running again."
+        return tr("The previous version is running again.", "È di nuovo attiva la versione precedente.")
     remove_service(paths)
     paths.command.unlink(missing_ok=True)
     paths.current.unlink(missing_ok=True)
-    return f"Your data in {paths.data} is kept."
+    return tr(
+        f"Your data in {paths.data} is kept.", f"I tuoi dati in {paths.data} sono conservati."
+    )
 
 
 def _activate(
@@ -449,7 +486,10 @@ def _activate(
     if web_answers(settings.web_port):
         # Otherwise the check below would take its answers for ours.
         raise InstallError(
-            f"another Onda is running on port {settings.web_port}. Close it and try again."
+            tr(
+                f"another Onda is running on port {settings.web_port}. Close it and try again.",
+                f"un'altra Onda è attiva sulla porta {settings.web_port}. Chiudila e riprova.",
+            )
         )
     settings.ensure_dirs()
     Identity.load_or_create(name=settings.name, path=settings.identity_path)
@@ -458,10 +498,15 @@ def _activate(
 
     _point_current_to(paths, version)
     write_file(paths.command, command_text(paths), 0o755)
-    say("Starting Onda ...")
+    say(tr("Starting Onda ...", "Avvio Onda ..."))
     start_service(paths)
     if not wait_until_ready(settings.web_port):
-        raise InstallError(f"it does not start. To see why: {log_hint(paths)}")
+        raise InstallError(
+            tr(
+                f"it does not start. To see why: {log_hint(paths)}",
+                f"non parte. Per capire perché: {log_hint(paths)}",
+            )
+        )
 
 
 def _report(paths: Paths, *, open_page: bool, say: Callable[[str], None]) -> None:
@@ -472,20 +517,55 @@ def _report(paths: Paths, *, open_page: bool, say: Callable[[str], None]) -> Non
     identity = Identity.load_or_create(name=settings.name, path=settings.identity_path)
     url = f"http://127.0.0.1:{settings.web_port}/"
     code = _setup_code(settings.ipc_socket_path)
-    say(f"\nOnda is ready: {url}")
+    say(tr(f"\nOnda is ready: {url}", f"\nOnda è pronta: {url}"))
     if code is not None:
-        say(f"Setup code: {code}")
-    say(f"Your identity: {identity.did}")
-    if settings.web_host == "0.0.0.0" and (address := _lan_address()):
-        say(f"From your phone, on the same network: http://{address}:{settings.web_port}/")
-    if str(paths.command.parent) not in os.environ.get("PATH", "").split(os.pathsep):
-        say(f"The `onda` command is {paths.command} (that folder is not in your PATH).")
+        say(tr(f"Setup code: {code}", f"Codice di setup: {code}"))
+    say(tr(f"Your identity: {identity.did}", f"La tua identità: {identity.did}"))
     if paths.platform != "darwin":
-        say("Onda runs while you are logged in. To keep it on: loginctl enable-linger")
-    say("To remove it: onda uninstall")
-    if open_page:
-        # The code goes after "#": the browser does not send that part.
-        _open_browser(paths, url if code is None else f"{url}#setup={code}")
+        say(
+            tr(
+                "Onda runs while you are logged in. To keep it on: loginctl enable-linger",
+                "Onda è attiva mentre sei collegato. Per tenerla sempre accesa: "
+                "loginctl enable-linger",
+            )
+        )
+    # The command as it can be typed now: its folder may not be in the PATH.
+    in_path = str(paths.command.parent) in os.environ.get("PATH", "").split(os.pathsep)
+    command = "onda" if in_path else shlex.quote(str(paths.command))
+    say(tr(f"To remove it: {command} uninstall", f"Per rimuoverla: {command} uninstall"))
+    # The code goes after "#": the browser does not send that part.
+    opened = open_page and _open_browser(paths, phone.with_setup_code(url, code))
+    _report_phone(settings.web_host, settings.web_port, code, opened=opened, say=say)
+
+
+def _report_phone(
+    web_host: str, port: int, code: str | None, *, opened: bool, say: Callable[[str], None]
+) -> None:
+    """Last lines of the install: where to go on, here or on the phone."""
+
+    address = phone.page_url(web_host, port)
+    here = tr("The browser has opened here", "Si è aperto il browser qui")
+    if address is None:
+        if opened:
+            say(f"\n{here}.")
+        return
+    qr = phone.terminal_qr(phone.with_setup_code(address, code))
+    if qr is not None:
+        say(f"\n{qr}")
+        act = tr("scan the QR code", "inquadra il QR")
+        other = tr(f" (or open {address})", f" (oppure apri {address})")
+    else:
+        act, other = tr(f"open {address}", f"apri {address}"), ""
+    if opened:
+        say(tr(f"\n{here}; on your phone, {act}{other}.", f"\n{here}; dal telefono {act}{other}."))
+    else:
+        say(tr(f"\nOn your phone, {act}{other}.", f"\nDal telefono {act}{other}."))
+    say(
+        tr(
+            "The phone must be on the same network as this computer.",
+            "Il telefono deve essere sulla stessa rete di questo computer.",
+        )
+    )
 
 
 def _setup_code(socket_path: Path) -> str | None:
@@ -520,18 +600,30 @@ def uninstall(
     """Remove the program. The data goes only if the owner types the node's name."""
 
     if not installed_here(paths):
-        raise InstallError("this Onda was not installed with the one-command installer.")
+        raise InstallError(
+            tr(
+                "this Onda was not installed with the one-command installer.",
+                "questa Onda non è stata installata con il comando unico.",
+            )
+        )
     from .config import OndaSettings
 
     settings = OndaSettings()
     # Asked before anything is removed: a wrong name changes nothing.
     if delete_data:
-        prompt = (
+        prompt = tr(
             f"This deletes the identity and the memory in {settings.node_dir}, for ever.\n"
-            f"Type the name of the node ({settings.name}) to confirm"
+            f"Type the name of the node ({settings.name}) to confirm",
+            f"Cancella per sempre l'identità e la memoria in {settings.node_dir}.\n"
+            f"Per confermare scrivi il nome del nodo ({settings.name})",
         )
         if confirm_name(prompt).strip() != settings.name:
-            raise InstallError("the name does not match; nothing was removed.")
+            raise InstallError(
+                tr(
+                    "the name does not match; nothing was removed.",
+                    "il nome non corrisponde; non è stato rimosso niente.",
+                )
+            )
     check_command_is_ours(paths)
     remove_service(paths)
     if delete_data:
@@ -544,9 +636,19 @@ def uninstall(
             paths.data.rmdir()
     paths.command.unlink(missing_ok=True)
     shutil.rmtree(paths.share)
-    say("Onda was removed. Ollama and its models were not touched.")
+    say(
+        tr(
+            "Onda was removed. Ollama and its models were not touched.",
+            "Onda è stata rimossa. Ollama e i suoi modelli non sono stati toccati.",
+        )
+    )
     if not delete_data:
-        say(f"Your data is still in {paths.data} (identity, memory, configuration).")
+        say(
+            tr(
+                f"Your data is still in {paths.data} (identity, memory, configuration).",
+                f"I tuoi dati sono ancora in {paths.data} (identità, memoria, configurazione).",
+            )
+        )
 
 
 # ---- Entry point ------------------------------------------------------------------
@@ -584,7 +686,9 @@ def main(argv: list[str] | None = None) -> None:
             open_page=args.open_page,
         )
     except InstallError as exc:
-        raise SystemExit(f"\nOnda was not installed: {exc}") from None
+        raise SystemExit(
+            f"\n{tr('Onda was not installed', 'Onda non è stata installata')}: {exc}"
+        ) from None
 
 
 if __name__ == "__main__":

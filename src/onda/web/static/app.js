@@ -18,6 +18,7 @@
     interviewOpen: false, // some interview questions have no answer yet
     completed: false, // the wizard was finished: the engine page can go back
     chatAbort: null, // AbortController of the answer being streamed
+    setupWatch: null, // timer: was the setup completed on the phone?
   };
 
   // ---- Language ---------------------------------------------------------------
@@ -146,7 +147,7 @@
     const status = await api("GET", "/api/status");
     if (!status.ok) return showError(status.data);
     state.node = status.data.node;
-    if (status.data.setup_required) return show(saved ? "setup" : "lang");
+    if (status.data.setup_required) return saved ? showSetup() : show("lang");
     if (!status.data.authenticated) return show("login");
     return route();
   }
@@ -159,6 +160,59 @@
     if (!m) return;
     history.replaceState(null, "", location.pathname + location.search);
     $("#setup-form").setup_code.value = m[1];
+  }
+
+  // ---- Phone ----------------------------------------------------------------------
+
+  // On this computer the first access can go on from the phone. The setup
+  // code in the QR code is the one this page received from the installer:
+  // the server never gives it out.
+  async function showSetup() {
+    show("setup");
+    const here = ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname);
+    $("#setup-phone").hidden = true;
+    if (!here) return;
+    const code = $("#setup-form").setup_code.value.trim();
+    const r = await api("POST", "/api/phone", { setup_code: code });
+    if (!r.ok || !r.data.url || state.screen !== "setup") return;
+    $("#setup-phone-help").textContent = t(r.data.with_code ? "phone.scan_setup" : "phone.scan_code");
+    $("#setup-phone-qr").src = r.data.qr;
+    $("#setup-phone-url").textContent = r.data.url;
+    $("#setup-phone").hidden = false;
+    if (state.setupWatch === null) state.setupWatch = setInterval(watchSetup, 3000);
+  }
+
+  function endSetup() {
+    clearInterval(state.setupWatch);
+    state.setupWatch = null;
+    $("#setup-phone").hidden = true;
+    $("#setup-phone-qr").removeAttribute("src");
+  }
+
+  // Once the password is chosen on the phone, the code is spent: the QR code
+  // goes away and this page asks for the new password.
+  async function watchSetup() {
+    const sending = () => $("#setup-form").querySelector("button").disabled;
+    if (state.screen !== "setup" || sending()) return;
+    const r = await api("GET", "/api/status");
+    if (!r.ok || r.data.setup_required || state.screen !== "setup" || sending()) return;
+    endSetup();
+    $("#setup-form").reset();
+    clearError();
+    $("#login-note").hidden = false;
+    show("login");
+  }
+
+  async function showPhone() {
+    const r = await api("POST", "/api/phone", {});
+    if (!r.ok) return showError(r.data);
+    const url = r.data.url;
+    $("#phone-help").textContent = t(url ? "phone.scan" : "phone.local_only");
+    $("#phone-qr").hidden = !url;
+    if (url) $("#phone-qr").src = r.data.qr;
+    $("#phone-url").textContent = url || "";
+    $("#phone-network").hidden = !url;
+    show("phone");
   }
 
   async function route() {
@@ -656,13 +710,15 @@
     for (const b of $$("[data-lang]")) {
       b.addEventListener("click", () => {
         setLang(b.dataset.lang);
-        show("setup");
+        showSetup();
       });
     }
     on("#lang-switch", "change", (ev) => {
       setLang(ev.target.value);
       if (state.screen === "interview") showInterview();
       if (state.screen === "home") showHome();
+      if (state.screen === "setup") showSetup();
+      if (state.screen === "phone") showPhone();
       if (state.screen === "summary") showSummary();
     });
     on("#logout", "click", async () => {
@@ -684,6 +740,7 @@
           password: f.password.value,
         });
         if (!r.ok) return showError(r.data);
+        endSetup();
         f.reset();
         return route();
       });
@@ -695,6 +752,7 @@
       busy(f.querySelector("button"), async () => {
         const r = await api("POST", "/api/login", { password: f.password.value });
         if (!r.ok) return showError(r.data);
+        $("#login-note").hidden = true;
         f.reset();
         return route();
       });
@@ -710,7 +768,12 @@
     on("#open-interview", "click", () => showInterview());
     on("#invite-interview", "click", () => showInterview());
     // The link opened in a tab that already shows this page.
-    window.addEventListener("hashchange", takeSetupCode);
+    window.addEventListener("hashchange", () => {
+      takeSetupCode();
+      if (state.screen === "setup") showSetup();
+    });
+    on("#open-phone", "click", () => showPhone());
+    on("#phone-back", "click", () => showHome());
 
     on("#detect", "click", (ev) => busy(ev.target, detect));
     on("#custom-form", "submit", (ev) => {

@@ -225,5 +225,5 @@ def test_build_installs_the_web_extra_pinned() -> None:
         for line in (DEB / "constraints.txt").read_text().splitlines()
         if line and not line.startswith("#")
     )
-    for dist in ("starlette", "hypercorn", "argon2-cffi", "argon2-cffi-bindings", "h2"):
+    for dist in ("starlette", "hypercorn", "argon2-cffi", "argon2-cffi-bindings", "h2", "segno"):
         assert dist in pins, f"{dist} is not pinned"
