@@ -52,10 +52,18 @@
         </label>
         <button class="primary" data-i18n="setup.submit"></button>
       </form>
+      <div id="setup-phone" class="server phone" hidden>
+        <h2 data-i18n="phone.title"></h2>
+        <p id="setup-phone-help"></p>
+        <img id="setup-phone-qr" alt="">
+        <small id="setup-phone-url"></small>
+        <small data-i18n="phone.network"></small>
+      </div>
     </section>
 
     <section data-screen="login" hidden>
       <h1 data-i18n="login.title"></h1>
+      <p id="login-note" class="note" data-i18n="phone.setup_done" hidden></p>
       <form id="login-form" class="stack">
         <label><span data-i18n="login.password"></span>
           <input name="password" type="password" autocomplete="current-password" required>
@@ -157,6 +165,19 @@
       </div>
     </section>
 
+    <section data-screen="phone" hidden>
+      <h1 data-i18n="phone.title"></h1>
+      <div class="phone">
+        <p id="phone-help"></p>
+        <img id="phone-qr" alt="" hidden>
+        <small id="phone-url"></small>
+        <small id="phone-network" data-i18n="phone.network"></small>
+      </div>
+      <div class="row">
+        <button type="button" id="phone-back" data-i18n="llm.back_home"></button>
+      </div>
+    </section>
+
     <section data-screen="home" hidden>
       <div class="home-head">
         <h1 id="home-title" data-i18n="home.title"></h1>
@@ -166,6 +187,7 @@
           <div class="menu-body">
             <button type="button" id="chat-new" data-i18n="chat.new" hidden></button>
             <button type="button" id="change-engine"></button>
+            <button type="button" id="open-phone" data-i18n="phone.title"></button>
             <button type="button" id="open-interview" data-i18n="home.interview" hidden></button>
             <small id="home-engine"></small>
             <small id="home-fixed" hidden></small>

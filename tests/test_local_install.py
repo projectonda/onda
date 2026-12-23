@@ -63,6 +63,7 @@ def paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> li.Paths:
         monkeypatch.delenv(key)
     # finish() edits os.environ, as the real one-shot process may.
     monkeypatch.setattr(os, "environ", os.environ.copy())
+    monkeypatch.setattr(li, "system_language", lambda: "en")
     return li.Paths(tmp_path, "linux")
 
 
@@ -182,6 +183,124 @@ def test_someone_elses_command_is_not_overwritten(paths: li.Paths, service: Serv
     assert "mine" in paths.command.read_text() and service.calls == []
 
 
+# ---- Last messages: phone, command, language ----------------------------------------
+
+
+@pytest.fixture
+def lan(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(li.phone, "lan_address", lambda: "192.168.1.5")
+
+
+def test_phone_gets_a_qr_code_with_the_setup_code(
+    paths: li.Paths, service: Service, lan: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(li.phone, "terminal_qr", lambda text: f"<{text}>")
+    text = finish(paths, version(paths, "a"), web_host="0.0.0.0")
+    assert "<http://192.168.1.5:7466/#setup=ABCD-EFGH>" in text
+    assert "On your phone, scan the QR code (or open http://192.168.1.5:7466/)." in text
+
+    # Set up already: no code any more. And here the browser opens.
+    monkeypatch.setattr(li, "_setup_code", lambda path: None)
+    opened: list[str] = []
+    monkeypatch.setattr(li, "_open_browser", lambda _p, url: opened.append(url) or True)
+    out: list[str] = []
+    li.finish(paths, version(paths, "b"), say=out.append)
+    assert "<http://192.168.1.5:7466/>" in "\n".join(out)
+    assert "The browser has opened here; on your phone, scan the QR code" in "\n".join(out)
+    assert opened == ["http://127.0.0.1:7466/"]
+
+
+def test_phone_without_a_qr_code_gets_the_address(
+    paths: li.Paths, service: Service, lan: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(li.phone, "terminal_qr", lambda text: None)
+    text = finish(paths, version(paths, "a"), web_host="0.0.0.0")
+    assert "On your phone, open http://192.168.1.5:7466/." in text
+
+
+def test_no_phone_when_only_this_computer(paths: li.Paths, service: Service, lan: None) -> None:
+    text = finish(paths, version(paths, "a"))
+    assert "192.168.1.5" not in text and "your phone" not in text
+
+
+def test_uninstall_command_can_be_typed_as_it_is(paths: li.Paths, service: Service) -> None:
+    os.environ["PATH"] = "/usr/bin"
+    text = finish(paths, version(paths, "a"))
+    assert f"To remove it: {paths.command} uninstall" in text
+    os.environ["PATH"] = f"/usr/bin:{paths.command.parent}"
+    assert "To remove it: onda uninstall" in finish(paths, version(paths, "b"))
+
+
+def test_messages_in_italian(
+    paths: li.Paths, service: Service, lan: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(li, "system_language", lambda: "it")
+    monkeypatch.setattr(li.phone, "terminal_qr", lambda text: "<QR>")
+    text = finish(paths, version(paths, "a"), web_host="0.0.0.0")
+    assert "Onda è pronta" in text and "Codice di setup: ABCD-EFGH" in text
+    assert "Dal telefono inquadra il QR" in text
+    assert not re.search(r"\b(your|setup code|remove|phone)\b", text, re.IGNORECASE)
+
+
+APPLE = '(\n    "it-IT",\n    "en-IT"\n)\n'
+
+
+@pytest.mark.parametrize(
+    ("env", "apple", "language"),
+    [
+        ({"LANG": "it_IT.UTF-8"}, None, "it"),
+        ({"LANG": "de_DE.UTF-8"}, None, "en"),
+        ({}, None, "en"),
+        ({"LANG": "it_IT.UTF-8", "LC_ALL": "C"}, None, "en"),
+        ({"LANG": "en_US.UTF-8", "LC_MESSAGES": "it_IT.UTF-8"}, None, "it"),
+        ({"LANG": "en_US.UTF-8"}, APPLE, "it"),
+        ({"LANG": "it_IT.UTF-8"}, "(\n    en\n)\n", "en"),
+        ({"LANG": "it_IT.UTF-8"}, "", "it"),
+    ],
+)
+def test_script_and_program_choose_the_same_language(
+    env: dict[str, str],
+    apple: str | None,
+    language: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for key in ("LANG", "LC_ALL", "LC_MESSAGES"):
+        monkeypatch.delenv(key, raising=False)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    # Stand-ins for the two commands the choice depends on.
+    system = "Linux" if apple is None else "Darwin"
+    (tmp_path / "apple").write_text(apple or "")
+    li.write_file(tmp_path / "bin" / "uname", f"#!/bin/sh\necho {system}\n", 0o755)
+    li.write_file(tmp_path / "bin" / "defaults", f"#!/bin/sh\ncat '{tmp_path}/apple'\n", 0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}:{os.environ['PATH']}")
+    monkeypatch.setattr(sys, "platform", system.lower())
+
+    li.system_language.cache_clear()
+    assert li.system_language() == language
+    li.system_language.cache_clear()
+    r = subprocess.run(["sh", SCRIPT, "--help"], capture_output=True, text=True, check=True)
+    assert r.stdout.startswith("Uso:" if language == "it" else "Usage:")
+
+
+def test_the_page_names_commands_that_work_here() -> None:
+    mac, linux = li.Paths(Path("/Users/ada"), "darwin"), li.Paths(Path("/home/ada"), "linux")
+    on_mac = li.owner_commands(mac, mac.versions / "a")
+    assert on_mac["onda"] == "~/.local/bin/onda" and "launchctl" in on_mac["restart"]
+    on_linux = li.owner_commands(linux, linux.versions / "a")
+    assert "--user" in on_linux["restart"]
+    assert "ada" not in str([on_mac, on_linux])  # shown before the login
+    deb = li.owner_commands(linux, Path("/opt/onda/venv"))
+    assert deb["onda"] == "sudo -u onda onda" and deb["env_file"] == "/etc/onda/onda.env"
+    assert li.owner_commands(linux, Path("/home/ada/onda/.venv"))["onda"] == "onda"
+
+    # Nothing written in the texts themselves, and every placeholder is known.
+    texts = (ROOT / "src/onda/web/static/i18n.json").read_text()
+    assert not re.search(r"sudo|/etc/onda|systemctl", texts)
+    assert {"{onda}", "{env_file}", "{restart}"} <= set(re.findall(r"\{\w+\}", texts))
+
+
 # ---- Uninstall --------------------------------------------------------------------
 
 
@@ -276,8 +395,12 @@ def test_script_cut_half_way_runs_nothing() -> None:
 
 def test_script_and_program_agree() -> None:
     script = SCRIPT.read_text()
-    text = subprocess.run(["sh", SCRIPT, "--help"], capture_output=True, text=True, check=True)
-    assert "--model" in text.stdout
+    for lang in ("C", "it_IT.UTF-8"):
+        env = {**os.environ, "LC_ALL": lang}
+        text = subprocess.run(["sh", SCRIPT, "--help"], env=env, capture_output=True, text=True, check=True)
+        assert set(re.findall(r"--[a-z-]+", text.stdout)) == {
+            "--model", "--lan", "--local", "--no-open", "--help"
+        }  # fmt: skip
     from onda.config import OndaSettings
 
     fields = OndaSettings.model_fields
