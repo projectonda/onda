@@ -199,6 +199,15 @@ systemd unit, major dependency updates. The paths are in
       `web` (with the URL), `tried` (tried by the owner, with the outcome:
       works / does not work / partial), `stated` (said or corrected by the
       owner), `decision` (a decision on a project).
+    - Every entry is an atomic note: one single idea, with its provenance and
+      its project.
+    - Links between entries live in a separate table and are typed: "based
+      on" ("si basa su"), "contradicts" ("contraddice"), "leads to" ("porta
+      a"). The extraction after every conversation creates the links too; an
+      owner's correction is linked to the entry it corrects.
+    - The owner never manages notes or links by hand: they see, correct or
+      delete them in "I tuoi progetti". Deleting an entry also deletes its
+      links. No graph view for now.
     - After every conversation, candidate entries are extracted and assigned
       to the right project; the owner's corrections become `stated` entries.
     - Pages "Cosa so di te" (what I know about you) and "I tuoi progetti"
@@ -214,6 +223,10 @@ systemd unit, major dependency updates. The paths are in
       with that timecode thing?") is linked to the right project; a
       correction becomes a `stated` entry; a deleted entry does not reappear
       in the prompt; tests for extraction, assignment, use and deletion.
+    - **PASS (links):** after a conversation in which a solution is tried,
+      fails, and another one is chosen, memory holds the three entries
+      (source, failed attempt, decision) linked to each other; a vague
+      question about why that choice was made is answered using those links.
 
 (e) **M3b, first explorer** (after M3). Requirements:
     - Tied to a project: "keep searching" on a question. Web only, on the
