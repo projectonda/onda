@@ -317,7 +317,11 @@ def loaded(model: str, ctx: int | None) -> dict[str, Any]:
 
 
 def long_prompt(model: str, ctx: int) -> dict[str, Any]:
-    """Longer than 4096 tokens: is it read whole? The secret is at the start."""
+    """Longer than Ollama's default of 4096 tokens: is it read whole?
+
+    About 4500 tokens, counted with Qwen's vocabulary. The secret is at the
+    start, which is what gets lost when a prompt is cut.
+    """
 
     lines = [f"Nota {i}: la ripresa numero {i} dura {i % 50 + 10} secondi ed è archiviata." for i in range(1, 176)]
     user = "Il codice segreto è ZAFFIRO-83.\n" + "\n".join(lines) + "\nQual è il codice segreto? Solo il codice."
@@ -413,6 +417,7 @@ def run_case(model: str, case: dict[str, Any], ctx: int) -> dict[str, Any]:
     except (ValueError, AttributeError):
         out["broken"] = True
         return out
+    seen: set[str] = set()
     for key, (sentence, message) in found.items():
         e = judged[key]
         if isinstance(e, dict) and e.get("kind") == "none":
@@ -424,6 +429,11 @@ def run_case(model: str, case: dict[str, Any], ctx: int) -> dict[str, Any]:
             out["refused"].append({"quote": sentence, "entry": e, "why": why})
             continue
         own = not says_the_same(e["idea"], sentence)
+        same = words(sentence if own else e["idea"])
+        if same in seen:
+            out["refused"].append({"quote": sentence, "entry": e, "why": "duplicate"})
+            continue
+        seen.add(same)
         out["kept"].append(
             {
                 "key": key,
@@ -514,6 +524,7 @@ def report(data: dict[str, Any]) -> str:
             lines.append(
                 f"  long prompt: {lp['read']} tokens read in {lp['read_s']} s, "
                 f"start remembered: {'yes' if lp['remembers_start'] else 'NO'}"
+                + ("" if (lp["read"] or 0) > 4096 else " (NOT VALID: 4096 tokens or fewer were read)")
             )
         s = [score(CASES[int(i)], r) for i, r in sorted(m["cases"].items(), key=lambda x: int(x[0]))]
         if not s:
