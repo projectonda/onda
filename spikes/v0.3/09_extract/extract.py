@@ -1,6 +1,6 @@
 """M3, first technical test: can a small local model do the extraction?
 
-    python extract.py --quick                 4 conversations, one model
+    python extract.py --quick                 5 conversations, one model
     python extract.py                         everything (resumes if stopped)
 
 Invented conversations in Italian, sent to Ollama on this computer; nothing
@@ -8,7 +8,7 @@ personal, nothing leaves it. Standard library only, Python 3.10+. For each
 model it measures: how much context is really in use, entries found, entries
 that the check in code refuses, kind, project, links, time.
 
-The code numbers the owner's sentences, except questions and greetings, and
+The code numbers the owner's sentences, except questions and fillers, and
 the model must judge every numbered one. Asked to copy the words to remember,
 `qwen2.5:3b` took the first question and stopped there. What the check accepts
 but nobody expected is listed in full, to be judged by a person.
@@ -70,6 +70,7 @@ CASES: list[dict[str, Any]] = [
             entry("sincronizzo con il ciak", "decision", "Documentario"),
         ],
         "links": [(2, 1, "based_on"), (2, 3, "leads_to")],
+        "fine": ["sincronizzare le due telecamere"],  # true, but nobody would miss it
     },
     {
         "name": "nothing to remember",
@@ -181,9 +182,22 @@ CASES: list[dict[str, Any]] = [
         ],
         "links": [],
     },
+    {
+        "name": "requests without a question mark",
+        "old": [],
+        "talk": [
+            ("o", "Spiegami in due righe che cos'è il timecode."),
+            ("a", "È un codice che dà a ogni fotogramma un orario, per ritrovarlo e sincronizzarlo."),
+            ("o", "Fammi un esempio più semplice."),
+            ("a", "01:00:10:05 vuol dire ora 1, secondo 10, fotogramma 5."),
+            ("o", "Ora è chiaro, grazie."),
+        ],
+        "want": [],
+        "links": [],
+    },
 ]
-QUICK = [0, 1, 2, 5]
-NOTHING = [1, 5]  # greetings and questions only: zero entries is a PASS criterion
+QUICK = [0, 1, 2, 5, 10]
+NOTHING = [1, 5, 10]  # greetings, questions, requests: zero entries is a PASS criterion
 
 # One text for both requests, and the second goes on from the first: Ollama
 # reads the common beginning only once. The Mac reads about 7 tokens a second.
@@ -197,7 +211,8 @@ PRIMA RICHIESTA: giudica una per una le frasi numerate [S1], [S2]... Per ognuna:
 - "decision": ha già deciso una cosa
 - "web": riporta che cosa dice una pagina web
 - "stated": afferma un fatto, un dato, una preferenza, o corregge un errore
-- "none": non dice niente da ricordare tra un mese (saluti, richieste, frasi di passaggio)
+- "none": non dice niente da ricordare tra un mese: saluti, frasi di passaggio, richieste \
+all'ASSISTENTE ("Scrivimi una mail più breve." -> none)
 "outcome": solo per "tried": "works", "fails" o "partial". Altrimenti "none".
 "idea": che cosa ricordare, in una frase completa che si capisce da sola, con i dati precisi. \
 Non un titolo. Vuota se kind è "none".
@@ -341,22 +356,30 @@ def words(text: str) -> str:
     return " ".join(re.findall(r"\w+", plain))
 
 
-# A sentence made only of these is a greeting or a thank-you.
-COURTESY = set(
+# A sentence made only of these names no thing: a greeting, a thank-you, "got
+# it, I'll think about it". Read alone in a month it would say nothing.
+FILLERS = set(
     words(
         "ciao salve buongiorno buonasera grazie mille tante molte perfetto ottimo bene benissimo ok okay "
-        "va bravo prego scusa certo si no arrivederci a presto domani dopo buona serata giornata notte"
+        "va vabbè bravo prego scusa scusami certo sì no arrivederci presto dopo buona serata giornata notte "
+        "a e o ma di da in con per il lo la le i gli un una uno che se non mi ti ci si vi ne me te "
+        "io tu questo questa quello quella così allora poi ora adesso ancora già anche solo pure molto "
+        "tutto tutti niente cosa cose due un'altra altro altra "
+        "ho hai è sono sei sia capito chiaro giusto esatto vero interessante bello utile "
+        "penso penserò pensarci pensare vedo vediamo vedrò guardo guarderò provo proverò faccio farò "
+        "facciamo dico so sapevo sento sentiamo aggiorno aggiornerò torno devo voglio posso "
+        "oggi domani stasera più tardi"
     ).split()
 )
 
 
 def sentences(message: str) -> list[tuple[str, bool]]:
-    """Each sentence, and whether it can be an entry: not a question or a greeting."""
+    """Each sentence, and whether it can be an entry: not a question, not only fillers."""
 
     out = []
     for text in re.split(r"(?<=[.!?\u2026])\s+", message.strip()):
         asks = text.rstrip(' "\u00bb\u201d)').endswith("?")
-        out.append((text, not asks and not set(words(text).split()) <= COURTESY))
+        out.append((text, not asks and not set(words(text).split()) <= FILLERS))
     return out
 
 
@@ -487,6 +510,8 @@ def score(case: dict[str, Any], got: dict[str, Any]) -> dict[str, Any]:
             kind += e["kind"] == want["kind"] and (want["kind"] != "tried" or e["outcome"] == want["outcome"])
             project += e.get("project", "none") == (want["project"] or "none")
             break
+    rest = [e for i, e in enumerate(got["kept"]) if i not in used]
+    fine = [e for e in rest if any(words(a) in words(e["quote"]) for a in case.get("fine", []))]
     made = {tuple(x) for x in got["links"]}
     wanted = set()
     for a, b, t in case["links"]:
@@ -497,11 +522,14 @@ def score(case: dict[str, Any], got: dict[str, Any]) -> dict[str, Any]:
         "found": len(place),
         "kind_ok": kind,
         "project_ok": project,
-        "unexpected": [e for i, e in enumerate(got["kept"]) if i not in used],
+        "unexpected": [e for e in rest if e not in fine],
+        "fine": len(fine),
         "refused": len(got["refused"]),
         "links_expected": len(wanted),
         "links_ok": len(wanted & made),
         "links_extra": len(made - wanted),
+        "links_wrong": [f"{case['name']}: missing {x}" for x in sorted(wanted - made, key=str)]
+        + [f"{case['name']}: not expected {x}" for x in sorted(made - wanted)],
         "seconds": round(sum(c["seconds"] for c in got["calls"]), 1),
         "broken": bool(got.get("broken")),
         "own_words": sum(e["own_words"] for e in got["kept"]),
@@ -540,13 +568,15 @@ def report(data: dict[str, Any]) -> str:
             f"  conversations: {len(s)}, unusable answers: {total('broken')}",
             f"  entries found: {total('found')}/{total('expected')} "
             f"(right kind {total('kind_ok')}, right project {total('project_ok')})",
-            f"  refused by the check: {total('refused')}, accepted but not expected: {len(extra)}",
+            f"  refused by the check: {total('refused')}, accepted but not expected: {len(extra)}"
+            f" (and {total('fine')} true but not needed)",
             f"  nothing to remember: {len(noise)} entries kept, must be 0: {'FAIL' if noise else 'PASS'}",
             f"  idea replaced by the owner's words: {total('own_words')}",
             f"  links: {total('links_ok')}/{total('links_expected')}, not expected: {total('links_extra')}",
             f"  time per conversation: {sum(x['seconds'] for x in s) / len(s):.0f} s on average, "
             f"{max(x['seconds'] for x in s):.0f} s at most",
         ]
+        lines += [f"  link, {text}" for x in s for text in x["links_wrong"]]
         lines += [f"  ? {e['kind']}: {e['idea']}  <- «{e['quote']}»" for e in extra]
         lines.append("")
     return "\n".join(lines)
@@ -554,7 +584,7 @@ def report(data: dict[str, Any]) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--quick", action="store_true", help="4 conversations, first model")
+    parser.add_argument("--quick", action="store_true", help="5 conversations, first model")
     parser.add_argument("--models", nargs="+", default=MODELS)
     parser.add_argument("--ctx", type=int, default=8192)
     parser.add_argument("--out", type=Path, default=Path.home() / "Desktop")
