@@ -20,6 +20,7 @@
     completed: false, // the wizard was finished: the engine page can go back
     chatAbort: null, // AbortController of the answer being streamed
     chatSaved: false, // conversations are kept on disk (chat with memory)
+    pasted: [], // texts pasted into the message being written
     conversation: null, // id of the one on the page
     project: null, // id of the project on the page
     setupWatch: null, // timer: was the setup completed on the phone?
@@ -896,6 +897,43 @@
     return body;
   }
 
+  // The explicit way into memory: this message, as it is, no model in between.
+  function rememberButton(box, id, done) {
+    box.dataset.id = id;
+    if (done) return box.append(el("small", t("chat.remembered")));
+    box.append(
+      button("chat.remember", "link remember", (b) =>
+        busy(b, async () => {
+          clearError();
+          const r = await api("POST", "/api/chat/remember", { id });
+          if (!r.ok) return showError(r.data);
+          const where = r.data.project || t("memory.about");
+          b.replaceWith(el("small", t("chat.remembered_in", { where })));
+        })
+      )
+    );
+  }
+
+  // What arrived with a paste or a drop: somebody else's words, which must not
+  // become facts of the owner. Positions count characters, not UTF-16 units.
+  function pastedSpans(message) {
+    const out = [];
+    const at = (i) => Array.from(message.slice(0, i)).length;
+    // Changed after the paste: look for its sentences, those still there.
+    const texts = state.pasted.flatMap((p) => (message.includes(p) ? [p] : p.split(/\n+|(?<=[.!?…])\s+/)));
+    for (const text of texts.map((s) => s.trim()).filter(Boolean)) {
+      for (let i = message.indexOf(text); i >= 0; i = message.indexOf(text, i + text.length)) {
+        out.push([at(i), at(i + text.length)]);
+      }
+    }
+    return out.length > 200 ? [[0, at(message.length)]] : out;
+  }
+
+  function notePaste(transfer) {
+    const text = ((transfer && transfer.getData("text/plain")) || "").replace(/\r\n?/g, "\n").trim();
+    if (text) state.pasted.push(text);
+  }
+
   function chatStatus(text) {
     $("#chat-status").textContent = text || "";
     $("#chat-status").hidden = !text;
@@ -918,7 +956,8 @@
     if (!available) return;
     $("#chat-log").replaceChildren();
     r.data.messages.forEach((m, i) => {
-      chatBubble(m.role, m.content);
+      const body = chatBubble(m.role, m.content);
+      if (r.data.saved && m.role === "user") rememberButton(body.parentNode, m.id, m.remembered);
       if (r.data.forgotten === i + 1) $("#chat-log").append(el("small", t("chat.forgotten")));
     });
     state.chatSaved = !!r.data.saved;
@@ -987,7 +1026,7 @@
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message, lang: state.lang }),
+        body: JSON.stringify({ message, lang: state.lang, pasted: pastedSpans(message) }),
         signal: controller.signal,
       });
       if (!resp.ok) {
@@ -1044,7 +1083,9 @@
       chatStreaming(false);
     }
     if (done) {
+      state.pasted = [];
       if (moved) await loadChat();
+      else if (done.message_id) rememberButton(question, done.message_id, false);
       if (state.conversation === null && state.chatSaved) state.conversation = done.conversation_id;
       const first = done.first_token_seconds === null ? "-" : done.first_token_seconds;
       const follow = nearBottom();
@@ -1151,6 +1192,8 @@
     on("#history-delete-all", "click", (ev) =>
       deleteChats(ev.target, "delete-all", {}, Number(ev.target.dataset.entries))
     );
+    on("#chat-input", "paste", (ev) => notePaste(ev.clipboardData));
+    on("#chat-input", "drop", (ev) => notePaste(ev.dataTransfer));
     on("#chat-project", "change", (ev) => pickProject(ev.target));
     on("#open-projects", "click", go(showProjects));
     on("#open-about", "click", go(showAbout));

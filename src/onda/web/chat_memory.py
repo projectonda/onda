@@ -34,10 +34,11 @@ from typing import Any, TypeVar
 import trio
 
 from ..config import OndaSettings
+from ..foreign import address, has_foreign_words, own_words
 from ..interview import QUESTIONS, Interview
 from ..llm import ChatMessage
 from ..log import get_logger
-from ..projects import Entry, Message, ProjectStore
+from ..projects import Entry, ForgottenError, Message, ProjectStore
 from ..recall import Choice, Notes, about_owner, choose_projects, with_notes, write_notes
 from .chat import (
     MAX_KEPT_MESSAGES,
@@ -142,8 +143,17 @@ class MemoryChatService(ChatService):
                 messages = self.store.messages(self._current)[-MAX_KEPT_MESSAGES:]
             except KeyError:
                 self._switch(None)
+        kept = {
+            e.quote
+            for e in (self.store.entries() if messages else [])
+            if e.conversation_id == self._current and e.state == "active"
+        }
         return {
-            "messages": [{"role": m.role, "content": m.content} for m in messages],
+            "messages": [
+                {"id": m.id, "role": m.role, "content": m.content}
+                | ({"remembered": True} if m.role == "user" and m.content in kept else {})
+                for m in messages
+            ],
             "busy": self._busy,
             "saved": True,
             "conversation_id": self._current,
@@ -230,6 +240,54 @@ class MemoryChatService(ChatService):
         """The owner says which project this conversation is about."""
 
         return await self._work(self._pin, project)
+
+    # ---- "Remember" ------------------------------------------------------------------
+
+    def _remember(self, message_id: int) -> dict[str, Any]:
+        store = self.store
+        with store.transaction():
+            try:
+                m = store.message(message_id)
+                conversation = store.conversation(m.conversation_id)
+            except (KeyError, OverflowError):
+                raise ChatError("not_there", 404) from None
+            if m.role != "user":  # the assistant's words are not a fact
+                raise ChatError("not_there", 404)
+            pasted = store.pasted(message_id)
+            url = address(own_words(m.content, pasted))
+            # Permanent criterion (3.7), also when the owner asks: what
+            # somebody else wrote is at most a source with its address.
+            if url is None and has_foreign_words(m.content, pasted):
+                raise ChatError("words_of_others")
+            # The project on the page if the owner chose one, else the one found.
+            project: int | str | None = conversation.project_id
+            if m.conversation_id == self._current and self._pinned != AUTO:
+                project = self._pinned
+            project_id = project if isinstance(project, int) else None
+            names = {p.id: p.name for p in store.projects()}
+            for e in store.entries():
+                if (e.conversation_id, e.quote, e.state) == (m.conversation_id, m.content, "active"):
+                    return {"id": e.id, "project": names.get(e.project_id or 0)}
+            kind = "stated" if url is None else "web"
+            try:
+                try:
+                    entry = store.add_entry(
+                        kind, m.content, project_id=project_id, url=url, quote=m.content, message_id=m.id
+                    )
+                except ForgottenError:
+                    # Deleted once, and now the owner asks for it again: new
+                    # information, as if written by hand.
+                    entry = store.add_entry(kind, m.content, project_id=project_id, url=url)
+            except KeyError:
+                raise ChatError("not_there", 404) from None
+            except ValueError:
+                raise ChatError("remember_too_long") from None
+            return {"id": entry.id, "project": names.get(project_id or 0)}
+
+    async def remember(self, message_id: Any) -> dict[str, Any]:
+        """The owner's explicit way: this message is an entry. No model is asked."""
+
+        return await self._work(self._remember, _id(message_id))
 
     # ---- One answer -------------------------------------------------------------------
 
@@ -344,7 +402,9 @@ class MemoryChatService(ChatService):
     async def _context(self, message: str, lang: str) -> Context:
         return await self._work(self._build, message, lang)
 
-    def _save(self, message: str, answer: str, d: _Details) -> int:
+    def _save(self, message: str, answer: str, d: _Details, pasted: list[tuple[int, int]]) -> tuple[int, int]:
+        """The conversation, and the message of the owner."""
+
         # An engine that answers nothing: keep the pair, the store wants a text.
         self._current = self.store.add_turn(
             d.conversation_id,
@@ -352,19 +412,21 @@ class MemoryChatService(ChatService):
             answer.strip() or "…",
             project_id=d.project_id,
             used=d.used,
+            pasted=pasted,
         )
         self._touched = self.clock()
+        asked = self.store.messages(self._current)[-2].id
         if d.notes.text:
-            self._sent[self.store.messages(self._current)[-2].id] = d.notes
-        return self._current
+            self._sent[asked] = d.notes
+        return self._current, asked
 
     async def _keep(self, message: str, answer: str, context: Context) -> None:
         try:
-            saved = await self._work(self._save, message, answer, context.details)
+            saved, asked = await self._work(self._save, message, answer, context.details, context.pasted)
         except (KeyError, ValueError, sqlite3.Error) as exc:  # e.g. disk full
             log.warning("chat.not_saved", error=type(exc).__name__)
             raise ChatError("not_saved") from exc
-        context.done["conversation_id"] = saved
+        context.done.update(conversation_id=saved, message_id=asked)
 
 
 def _room(settings: OndaSettings) -> int:
