@@ -7,7 +7,11 @@
 0  as in `extract.py`: each sentence is given a project by itself;
 1  method A: the project is that of the conversation, found as the chat finds
    it (`onda.recall`); links from the order of the conversation;
-2  as 1, with three examples in the way people write in a chat.
+2  as 1, with four examples in the way people write in a chat.
+
+--person adds a second, short question to 1 and 2: is a sentence that names no
+project about the project of the conversation, or about the person? Without it
+method A stored "I quarrelled with my brother" in the project.
 
 Needs Onda installed (for `onda.recall`) and `extract.py` next to it.
 Throwaway code, see ../README.md.
@@ -18,6 +22,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -313,10 +318,17 @@ ESEMPI di come scrive il PROPRIETARIO (in fretta, con errori) e di risposta gius
 [S4] "che sonno oggi" -> none, none, \"\""""
 
 
+PERSON = """\
+SECONDA RICHIESTA: per ogni frase, di che cosa parla?
+- "progetto": un lavoro, un oggetto, una misura, una prova o una scelta del progetto indicato
+- "persona": salute, umore, famiglia, giornata, tempo che fa, saluti, o qualcosa che non c'entra
+FRASI"""
+
+
 # ---- One conversation ------------------------------------------------------------------------
 
 
-def run(case: dict[str, Any], levers: int, ask: Any) -> dict[str, Any]:
+def run(case: dict[str, Any], levers: int, ask: Any, person: bool = False) -> dict[str, Any]:
     """`ask(turns, schema, limit)` -> the text of the model."""
 
     x.PROJECTS = case.get("projects") or [
@@ -325,12 +337,29 @@ def run(case: dict[str, Any], levers: int, ask: Any) -> dict[str, Any]:
     ]
     system, chat, links, named = x.SYSTEM, x.chat, x.make_links, x.named_project
     calls: list[str] = []
+    likely: dict[str, str] = {}
 
     def answer(model: str, system: str, turns: list[str], ctx: int, schema: Any, limit: int) -> dict[str, Any]:
         start = time.monotonic()
+        if person and len(turns) == 3:
+            return {"text": ask_person(system, turns, schema), "seconds": round(time.monotonic() - start, 1)}
         text = ask(system, turns, schema, limit)
         calls.append(text)
         return {"text": text, "seconds": round(time.monotonic() - start, 1)}
+
+    def ask_person(system: str, turns: list[str], schema: Any) -> str:
+        """This project, or the person? Which project is not a guess of the model."""
+
+        keys = schema["required"]
+        lines = [line for line in turns[2].splitlines() if re.match(r"\[S\d+\] ", line)]
+        where = {k: likely[line.split("] ", 1)[1]] for k, line in zip(keys, lines, strict=True)}
+        question = "\n".join([PERSON, *(f"{line} (progetto {where[k]})" for k, line in zip(keys, lines, strict=True))])
+        fields = {"type": "object", "required": keys,
+                  "properties": {k: {"type": "string", "enum": ["progetto", "persona"]} for k in keys}}
+        text = ask(system, [*turns[:2], question], fields, 200)
+        calls.append(text)
+        said = json.loads(text)
+        return json.dumps({k: where[k] if said[k] == "progetto" else "none" for k in keys})
 
     try:
         x.chat = answer
@@ -339,13 +368,25 @@ def run(case: dict[str, Any], levers: int, ask: Any) -> dict[str, Any]:
             messages = [m for who, m in case["talk"] if who == "o"]
             shown = projects_by_message(case)
 
-            def of_conversation(sentence: str) -> str:
+            told: dict[str, set[str]] = {}  # words already said about each project
+
+            def of_conversation(sentence: str) -> str | None:
+                by_name = named(sentence)
                 # "Remember that..." is a wish of the person: only its own words
                 # can make it an entry of a project.
-                if x.REMEMBER.search(x.words(sentence)):
-                    return named(sentence) or "none"
+                if by_name is None and x.REMEMBER.search(x.words(sentence)):
+                    return "none"
+                # "The sofa" was about the move a moment ago.
+                again = [p for p, said in told.items() if x.stems(sentence) & said]
                 here = next((p for m, p in zip(messages, shown, strict=True) if sentence in m), None)
-                return named(sentence) or here or "none"
+                found = by_name or (again[0] if len(again) == 1 else here)
+                if found is None:
+                    return "none"
+                told.setdefault(found, set()).update(x.stems(sentence))
+                if person and by_name is None:
+                    likely[sentence] = found
+                    return None  # then the question is asked
+                return found
 
             x.named_project, x.make_links = of_conversation, order_links
         if levers >= 2:
@@ -452,6 +493,7 @@ def main() -> None:
     p.add_argument("--report", type=Path, nargs="+")
     p.add_argument("--model")
     p.add_argument("--levers", type=int, default=2)
+    p.add_argument("--person", action="store_true")
     p.add_argument("--sets", nargs="+", default=["real", "chatty", "known"])
     p.add_argument("--out", type=Path)
     a = p.parse_args()
@@ -479,7 +521,7 @@ def main() -> None:
     for name in a.sets:
         for i, case in enumerate(SETS[name]):
             if f"{name}:{i}" not in done:
-                done[f"{name}:{i}"] = run(case, a.levers, ask)
+                done[f"{name}:{i}"] = run(case, a.levers, ask, a.person)
                 a.out.write_text(json.dumps(done, ensure_ascii=False, indent=1), encoding="utf-8")
     print(table(a.out.stem, done))
 
