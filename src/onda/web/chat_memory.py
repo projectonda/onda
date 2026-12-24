@@ -18,16 +18,18 @@ So a question keeps its notes in the next prompts too (in RAM, for the current
 conversation), the next one brings only what is new, and old messages leave
 the prompt many at a time instead of one by one.
 
-The disk is always read and written in a worker thread (#40).
+The disk is always read and written in a worker thread (#40), one operation at
+a time: the phone and the computer may ask at the same moment.
 """
 
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
-from typing import Any
+from typing import Any, TypeVar
 
 import trio
 
@@ -48,6 +50,8 @@ from .chat import (
 )
 
 log = get_logger(__name__)
+
+T = TypeVar("T")
 
 IDLE_S = 15 * 60
 MAX_HISTORY = 500
@@ -73,7 +77,20 @@ class MemoryChatService(ChatService):
         self._touched = self.clock()
         self._restored = False
         self._pinned: int | str | None = AUTO  # a project, None = no project, or AUTO
+        self._lock = trio.Lock()
         self._forget_ram()
+
+    async def _work(self, fn: Callable[..., T], *args: Any, idle: bool = False) -> T:
+        """`fn` in a worker thread, alone. `idle`: refused while an answer is being made.
+
+        The check is inside the lock: an answer reserves the chat first and
+        takes the lock after, so none can begin between the check and `fn`.
+        """
+
+        async with self._lock:
+            if idle and self._busy:
+                raise ChatError("chat_busy", 409)
+            return await trio.to_thread.run_sync(partial(fn, *args))
 
     def _forget_ram(self) -> None:
         self._sent: dict[int, Notes] = {}  # by message id, current conversation only
@@ -113,10 +130,6 @@ class MemoryChatService(ChatService):
         if self._current is not None and free and self.clock() - self._touched > IDLE_S:
             self._switch(None)
 
-    def _idle(self) -> None:
-        if self._busy:
-            raise ChatError("chat_busy", 409)
-
     # ---- For the page --------------------------------------------------------------
 
     def _load(self) -> dict[str, Any]:
@@ -141,13 +154,15 @@ class MemoryChatService(ChatService):
         }
 
     async def load(self) -> dict[str, Any]:
-        return await trio.to_thread.run_sync(self._load)
+        return await self._work(self._load)
+
+    def _new(self) -> dict[str, Any]:
+        self._refresh()
+        self._switch(None)
+        return self._load()
 
     async def new(self) -> dict[str, Any]:
-        self._idle()
-        await trio.to_thread.run_sync(self._refresh)
-        await trio.to_thread.run_sync(self._switch, None)
-        return await self.load()
+        return await self._work(self._new, idle=True)
 
     def _history(self) -> dict[str, Any]:
         names = {p.id: p.name for p in self.store.projects()}
@@ -168,24 +183,23 @@ class MemoryChatService(ChatService):
         }
 
     async def history(self) -> dict[str, Any]:
-        return await trio.to_thread.run_sync(self._history)
+        return await self._work(self._history)
 
-    def _open(self, conversation_id: int) -> None:
+    def _open(self, conversation_id: int) -> dict[str, Any]:
         try:
             self.store.conversation(conversation_id)
         except (KeyError, OverflowError):
             raise ChatError("not_there", 404) from None
         self._restored = True
         self._switch(conversation_id)
+        return self._load()
 
     async def open(self, conversation_id: Any) -> dict[str, Any]:
         """Take up again one of the history."""
 
-        self._idle()
-        await trio.to_thread.run_sync(self._open, _id(conversation_id))
-        return await self.load()
+        return await self._work(self._open, _id(conversation_id), idle=True)
 
-    def _delete(self, conversation_id: int | None, with_entries: bool) -> None:
+    def _delete(self, conversation_id: int | None, with_entries: bool) -> dict[str, Any]:
         if conversation_id is None:
             self.store.delete_all_conversations(with_entries=with_entries)
         else:
@@ -195,30 +209,27 @@ class MemoryChatService(ChatService):
                 raise ChatError("not_there", 404) from None
         if conversation_id in (None, self._current):
             self._switch(None)
+        return self._history()
 
     async def delete(self, conversation_id: Any, with_entries: Any = False) -> dict[str, Any]:
-        self._idle()
-        await trio.to_thread.run_sync(self._delete, _id(conversation_id), with_entries is True)
-        return await self.history()
+        return await self._work(self._delete, _id(conversation_id), with_entries is True, idle=True)
 
     async def delete_all(self, with_entries: Any = False) -> dict[str, Any]:
-        self._idle()
-        await trio.to_thread.run_sync(self._delete, None, with_entries is True)
-        return await self.history()
+        return await self._work(self._delete, None, with_entries is True, idle=True)
 
-    def _pin(self, project: Any) -> None:
+    def _pin(self, project: Any) -> dict[str, Any]:
         if project != AUTO and project is not None:
             try:
                 self.store.project(_id(project))
             except (KeyError, OverflowError):
                 raise ChatError("not_there", 404) from None
         self._pinned = project
+        return {"project": project}
 
     async def pin(self, project: Any) -> dict[str, Any]:
         """The owner says which project this conversation is about."""
 
-        await trio.to_thread.run_sync(self._pin, project)
-        return {"project": self._pinned}
+        return await self._work(self._pin, project)
 
     # ---- One answer -------------------------------------------------------------------
 
@@ -331,29 +342,29 @@ class MemoryChatService(ChatService):
         return past
 
     async def _context(self, message: str, lang: str) -> Context:
-        return await trio.to_thread.run_sync(self._build, message, lang)
+        return await self._work(self._build, message, lang)
 
-    async def _keep(self, message: str, answer: str, context: Context) -> None:
-        d: _Details = context.details
+    def _save(self, message: str, answer: str, d: _Details) -> int:
         # An engine that answers nothing: keep the pair, the store wants a text.
-        save = partial(
-            self.store.add_turn,
+        self._current = self.store.add_turn(
             d.conversation_id,
             message,
             answer.strip() or "…",
             project_id=d.project_id,
             used=d.used,
         )
+        self._touched = self.clock()
+        if d.notes.text:
+            self._sent[self.store.messages(self._current)[-2].id] = d.notes
+        return self._current
+
+    async def _keep(self, message: str, answer: str, context: Context) -> None:
         try:
-            self._current = await trio.to_thread.run_sync(save)
+            saved = await self._work(self._save, message, answer, context.details)
         except (KeyError, ValueError, sqlite3.Error) as exc:  # e.g. disk full
             log.warning("chat.not_saved", error=type(exc).__name__)
             raise ChatError("not_saved") from exc
-        self._touched = self.clock()
-        if d.notes.text:
-            asked = await trio.to_thread.run_sync(self.store.messages, self._current)
-            self._sent[asked[-2].id] = d.notes
-        context.done["conversation_id"] = self._current
+        context.done["conversation_id"] = saved
 
 
 def _room(settings: OndaSettings) -> int:

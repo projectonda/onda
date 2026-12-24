@@ -20,8 +20,8 @@ entry that talks about removing existing behavior should be very rare.
 * **M3, pages "I tuoi progetti" and "Cosa so di te"** (`src/onda/web/memory.py`,
   `docs/v0.3-m3.md`): create projects, add, correct, move and delete entries by
   hand; see and change the interview answers; see and delete the notes of
-  `onda remember`. Deleted text is overwritten in the files. On with the web UI; `ONDA_WEB_MEMORY_ENABLED=false` turns them
-  off. `memory.sqlite` gets new tables at the first start, and older versions
+  `onda remember`. Deleted text is overwritten in the files. On with the
+  web UI; `ONDA_WEB_MEMORY_ENABLED=false` turns them off. `memory.sqlite` gets new tables at the first start, and older versions
   still open it.
 * **M3, store for projects, entries, links and conversations**
   (`src/onda/projects.py`, `docs/v0.3-m3.md`): new tables in `memory.sqlite`
@@ -30,7 +30,7 @@ entry that talks about removing existing behavior should be very rare.
 
 ### Changed
 
-* **Version is now `0.3.0.dev1`**, for the second pre-release.
+* **Version is now `0.3.0.dev2`**, for the third pre-release.
 * **Installer and page: go on from the phone with a QR code**
   (`docs/install.md`): in the terminal and on the page, with the setup code
   only until the setup is completed; installer messages in Italian on an
