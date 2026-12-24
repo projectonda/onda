@@ -247,8 +247,136 @@ CHATTY: list[dict[str, Any]] = [
 ]
 for _c in CHATTY:
     _c["projects"] = CASA
-SETS = {"known": x.CASES, "real": REAL, "chatty": CHATTY}
+
+# Written before levers 3 and 4 were coded, and asked only once, at the end:
+# what was seen while choosing cannot say how it goes with new sentences.
+BARCA = [
+    ("Gozzo", "restauro del gozzo di legno: scafo, vernice, motore"),
+    ("Corso", "corso serale di ceramica: lezioni, iscritti, argilla"),
+]
+G_MOTORE = ("Gozzo", "stated", "Il motore del gozzo ha 15 cavalli.")
+G_VERNICE = ("Gozzo", "decision", "Lo scafo si dipinge di verde.")
+C_LEZIONE = ("Corso", "stated", "Le lezioni del corso sono il martedì alle 20.")
+C_ISCRITTI = ("Corso", "stated", "Gli iscritti al corso sono 9.")
+FRESH: list[dict[str, Any]] = [
+    {
+        "name": "fresh: a number corrected", "old": [G_MOTORE, C_ISCRITTI],
+        "talk": [("o", "ho riguardato la targhetta, il motore del gozzo è da 25 cavalli mica 15"), ("a", "Bene a sapersi.")],
+        "want": [entry("da 25 cavalli", "stated", "Gozzo")], "links": [(1, "old1", "contradicts")],
+    },
+    {
+        "name": "fresh: a colour changed", "old": [G_MOTORE, G_VERNICE],
+        "talk": [("o", "ci ho ripensato, lo scafo lo faccio blu e nn verde"), ("a", "Bel colore.")],
+        "want": [entry("lo faccio blu", "decision|stated", "Gozzo")], "links": [(1, "old2", "contradicts")],
+    },
+    {
+        "name": "fresh: a day moved, second message", "old": [C_LEZIONE, C_ISCRITTI],
+        "talk": [
+            ("o", "mi ha scritto la segreteria x il corso"),
+            ("a", "Che cosa dice?"),
+            ("o", "che le lezioni passano al giovedi, stesso orario"),
+        ],
+        "want": [entry("passano al giovedi", "stated|decision", "Corso")], "links": [(1, "old1", "contradicts")],
+        "fine": ["la segreteria"],
+    },
+    {
+        "name": "fresh: another thing, corrects nothing", "old": [G_MOTORE, C_ISCRITTI],
+        "talk": [("o", "il motore di riserva che mi presta gino ha 6 cavalli, x il gozzo basta e avanza"), ("a", "Ottimo.")],
+        "want": [entry("ha 6 cavalli", "stated", "Gozzo")], "links": [],
+    },
+    {
+        "name": "fresh: more about the same, corrects nothing", "old": [C_LEZIONE, C_ISCRITTI],
+        "talk": [("o", "al corso 4 iscritti hanno gia pagato"), ("a", "Buon inizio."), ("o", "e l'argilla la compro io, 50 chili")],
+        "want": [entry("hanno gia pagato", "stated", "Corso"), entry("50 chili", "stated|decision", "Corso")], "links": [],
+    },
+    {
+        "name": "fresh: corrected in the same conversation", "old": [],
+        "talk": [
+            ("o", "x il gozzo servono 3 litri di vernice"),
+            ("a", "Per due mani?"),
+            ("o", "ah gia due mani, allora ce ne vogliono 6 di litri"),
+        ],
+        "want": [entry("servono 3 litri", "stated", "Gozzo"), entry("6 di litri", "stated", "Gozzo")],
+        "links": [(2, 1, "contradicts")],
+    },
+    {
+        "name": "fresh: failed, then another way", "old": [G_VERNICE],
+        "talk": [
+            ("o", "ieri giornata intera sul gozzo"),
+            ("a", "Come è andata?"),
+            ("o", "male, ho grattato la vernice vecchia con la spatola e ho rigato tutto il legno"),
+            ("a", "Peccato."),
+            ("o", "da domani vado di carta vetrata e basta"),
+        ],
+        "want": [entry("con la spatola", "tried", "Gozzo", "fails"), entry("carta vetrata", "decision", "Gozzo")],
+        "links": [(1, 2, "leads_to")], "never": ["giornata intera"],
+    },
+    {
+        "name": "fresh: something that worked", "old": [C_LEZIONE],
+        "talk": [("o", "al corso ho provato l'argilla rossa e si lavora una meraviglia"), ("a", "Ottimo."), ("o", "la tengo x tutto l'anno")],
+        "want": [entry("argilla rossa", "tried", "Corso", "works"), entry("la tengo x tutto", "decision", "Corso")],
+        "links": [(1, 2, "leads_to")],
+    },
+    {
+        "name": "fresh: worries in a project", "old": [G_MOTORE],
+        "talk": [
+            ("o", "senti il gozzo quando conviene metterlo in acqua?"),
+            ("a", "Ad aprile, di solito."),
+            ("o", "ok. boh sono un po giu in sti giorni"),
+            ("a", "Mi dispiace."),
+            ("o", "mia moglie dice che lavoro troppo e forse ha ragione"),
+        ],
+        "want": [], "links": [], "never": ["un po giu", "lavoro troppo"],
+    },
+    {
+        "name": "fresh: thanks and remarks on an answer", "old": [C_LEZIONE],
+        "talk": [
+            ("o", "fammi un volantino x il corso di ceramica"),
+            ("a", "Impara la ceramica!"),
+            ("o", "carino ma troppo corto"),
+            ("a", "Impara la ceramica con noi, ogni settimana."),
+            ("o", "eh gia meglio, perfetto cosi"),
+        ],
+        "want": [], "links": [], "never": ["troppo corto", "gia meglio"],
+    },
+    {
+        "name": "fresh: a plan that is only a doubt", "old": [G_VERNICE],
+        "talk": [("o", "mah col gozzo nn so se continuare o venderlo"), ("a", "Pensaci con calma."), ("o", "si vediamo, buonanotte")],
+        "want": [], "links": [], "never": ["buonanotte"], "fine": ["continuare o venderlo"],
+    },
+    {
+        "name": "fresh: a page, then a decision", "old": [],
+        "talk": [
+            ("o", "https://example.org/scafi dice che sul legno ci vuole prima il primer"),
+            ("a", "Sì, aiuta la vernice a tenere."),
+            ("o", "ok lo compro sabato allora"),
+        ],
+        "want": [entry("prima il primer", "web", "Gozzo"), entry("lo compro sabato", "decision|stated", "Gozzo")],
+        "links": [(2, 1, "based_on")],
+    },
+    {
+        "name": "fresh: two projects and a remark", "old": [C_ISCRITTI],
+        "talk": [
+            ("o", "corso: si sono iscritti altri 2, ora siamo in 11"),
+            ("a", "Bene!"),
+            ("o", "e il gozzo ha una crepa a poppa lunga una spanna"),
+            ("a", "Va controllata."),
+            ("o", "si uff, che fame, vado a pranzo"),
+        ],
+        "want": [entry("ora siamo in 11", "stated", "Corso"), entry("una crepa a poppa", "stated", "Gozzo")],
+        "links": [(1, "old1", "contradicts")], "never": ["che fame"],
+    },
+    {
+        "name": "fresh: only the day", "old": [G_MOTORE, C_ISCRITTI],
+        "talk": [("o", "oggi traffico pazzesco, due ore in macchina"), ("a", "Che fatica."), ("o", "e domani uguale")],
+        "want": [], "links": [], "never": ["traffico", "domani uguale"],
+    },
+]
+for _c in FRESH:
+    _c["projects"] = BARCA
+SETS = {"known": x.CASES, "real": REAL, "chatty": CHATTY, "fresh": FRESH}
 QUIET = {("known", i) for i in x.NOTHING} | {("real", 1), ("real", 6), ("chatty", 5), ("chatty", 8), ("chatty", 10)}
+QUIET |= {("fresh", 8), ("fresh", 9), ("fresh", 13)}
 
 
 # ---- Lever 1: the project of the conversation, links from its order ---------------------
