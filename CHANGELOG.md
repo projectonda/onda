@@ -8,10 +8,16 @@ entry that talks about removing existing behavior should be very rare.
 
 ### Added
 
+* **M3, pages "I tuoi progetti" and "Cosa so di te"** (`src/onda/web/memory.py`,
+  `docs/v0.3-m3.md`): create projects, add, correct, move and delete entries by
+  hand; see and change the interview answers; see and delete the notes of
+  `onda remember`. Deleted text is overwritten in the files. The chat does not
+  read them yet. On with the web UI; `ONDA_WEB_MEMORY_ENABLED=false` turns them
+  off. `memory.sqlite` gets new tables at the first start, and older versions
+  still open it.
 * **M3, store for projects, entries, links and conversations**
   (`src/onda/projects.py`, `docs/v0.3-m3.md`): new tables in `memory.sqlite`
-  (`user_version` 2), readable by older versions. Not used by the node yet: no
-  file changes until the pages arrive. Deleted text is overwritten in the file
+  (`user_version` 2), readable by older versions. Deleted text is overwritten in the file
   and cannot be extracted again from older messages.
 
 ### Changed

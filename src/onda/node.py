@@ -429,7 +429,13 @@ class Node:
             if self.settings.web_chat_enabled
             else None
         )
-        return WebUI(self.settings, wizard=wizard, chat=chat)
+        memory = None
+        if self.settings.web_memory_enabled:
+            from .projects import ProjectStore
+            from .web.memory import MemoryService
+
+            memory = MemoryService(ProjectStore(self.settings.memory_path), self.interview)
+        return WebUI(self.settings, wizard=wizard, chat=chat, memory=memory)
 
     def _apply_wizard_settings(self, settings: OndaSettings) -> None:
         """The wizard changed the LLM choice: swap the backend, no restart."""

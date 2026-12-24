@@ -157,6 +157,13 @@ class ProfileStore:
             )
         return StoredAnswer(question_id, value, question_version, answered_at)
 
+    def delete_answer(self, question_id: str) -> None:
+        """v0.3 M3: from the page "Cosa so di te". The text is overwritten in the file."""
+
+        with self._write() as conn:
+            conn.execute("PRAGMA secure_delete = ON")  # off by default, per connection
+            conn.execute("DELETE FROM answers WHERE question_id = ?", (question_id,))
+
     # ---- Remote LLM confirmations ------------------------------------------
 
     def confirm_remote_llm(self, host: str, tier: str, warning_text: str) -> None:

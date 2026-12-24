@@ -34,6 +34,22 @@ passes a ChatService):
                                 {"type": "delta"|"done"|"error", ...}
   POST /api/chat/reset          start a new conversation
 
+Projects and memory (v0.3, M3; logged in, only when the node passes a
+MemoryService). Changes are POST with a JSON body:
+
+  GET  /api/memory/projects                 the list
+  POST /api/memory/projects                 {name, description}
+  GET  /api/memory/projects/ID              one, with its entries
+  POST /api/memory/projects/ID              {name, description, status}
+  POST /api/memory/projects/ID/delete       with its entries
+  GET  /api/memory/about                    answers, entries, older notes
+  POST /api/memory/entries                  {project_id, kind, content, url, outcome}
+  POST /api/memory/entries/ID/correct       {content}
+  POST /api/memory/entries/ID/move          {project_id}
+  POST /api/memory/entries/ID/delete
+  POST /api/memory/notes/ID/delete
+  POST /api/memory/answers/QUESTION/delete
+
 Pages: GET / (the single page) and GET /static/<file> for a fixed list of
 files shipped in the package (no directory serving, no external resource).
 
@@ -59,6 +75,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+import trio
 from starlette.applications import Starlette
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.requests import Request
@@ -75,6 +92,7 @@ from .auth import (
     SetupError,
 )
 from .chat import ChatError, ChatService
+from .memory import MemoryPageError, MemoryService
 from .wizard import WizardError, WizardService
 
 SESSION_COOKIE = "onda_session"
@@ -243,6 +261,7 @@ class WebContext:
     clock: Callable[[], float] = time.time
     wizard: WizardService | None = None  # v0.3 part 2: None = wizard routes answer 503
     chat: ChatService | None = None  # v0.3 minimal chat: None = chat routes answer 503
+    memory: MemoryService | None = None  # v0.3 M3: None = memory routes answer 503
     web_host: str = "127.0.0.1"
     web_port: int = 7466
 
@@ -498,6 +517,30 @@ def build_app(ctx: WebContext, *, allowed_hosts: frozenset[str] = frozenset()) -
             headers={"x-accel-buffering": "no"},
         )
 
+    # ---- Projects and memory (M3) -----------------------------------------------
+
+    def memory_route(
+        path: str, method: str, fn: Callable[[MemoryService, dict[str, Any], dict[str, Any]], Any]
+    ) -> Route:
+        """`fn(service, path_params, body)` is blocking: it runs in a worker thread (#40)."""
+
+        async def endpoint(request: Request) -> Response:
+            if not logged_in(request):
+                return _error(401, "not_logged_in")
+            service = ctx.memory
+            if service is None:
+                return _error(503, "memory_unavailable")
+            try:
+                data = {} if method == "GET" else await _read_json(request)
+                result = await trio.to_thread.run_sync(fn, service, request.path_params, data)
+            except _BadRequest as exc:
+                return _error(exc.status, exc.code)
+            except MemoryPageError as exc:
+                return _error(exc.status, exc.code)
+            return JSONResponse(result)
+
+        return Route("/api/memory" + path, endpoint, methods=[method])
+
     # ---- Pages ----------------------------------------------------------------
 
     static = load_static()
@@ -537,6 +580,18 @@ def build_app(ctx: WebContext, *, allowed_hosts: frozenset[str] = frozenset()) -
         Route("/api/chat", chat_endpoint(chat_state), methods=["GET"]),
         Route("/api/chat", chat_endpoint(chat_send), methods=["POST"]),
         Route("/api/chat/reset", chat_endpoint(chat_reset), methods=["POST"]),
+        memory_route("/projects", "GET", lambda m, _p, _d: m.projects()),
+        memory_route("/projects", "POST", lambda m, _p, d: m.add_project(d)),
+        memory_route("/projects/{id:int}", "GET", lambda m, p, _d: m.project(p["id"])),
+        memory_route("/projects/{id:int}", "POST", lambda m, p, d: m.update_project(p["id"], d)),
+        memory_route("/projects/{id:int}/delete", "POST", lambda m, p, _d: m.delete_project(p["id"])),
+        memory_route("/about", "GET", lambda m, _p, _d: m.about()),
+        memory_route("/entries", "POST", lambda m, _p, d: m.add_entry(d)),
+        memory_route("/entries/{id:int}/correct", "POST", lambda m, p, d: m.correct_entry(p["id"], d)),
+        memory_route("/entries/{id:int}/move", "POST", lambda m, p, d: m.move_entry(p["id"], d)),
+        memory_route("/entries/{id:int}/delete", "POST", lambda m, p, _d: m.delete_entry(p["id"])),
+        memory_route("/notes/{id:int}/delete", "POST", lambda m, p, _d: m.delete_note(p["id"])),
+        memory_route("/answers/{id}/delete", "POST", lambda m, p, _d: m.delete_answer(p["id"])),
         Route("/api/status", json_endpoint(status), methods=["GET"]),
         Route("/api/setup", json_endpoint(setup), methods=["POST"]),
         Route("/api/login", json_endpoint(login), methods=["POST"]),
