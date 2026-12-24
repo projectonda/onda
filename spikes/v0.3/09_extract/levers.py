@@ -1,13 +1,21 @@
 """M3, the levers for the automatic memory, one at a time (docs/v0.3-m3.md, section 5).
 
     python levers.py --recorded FOLDER    method A on the answers recorded on the Mac
-    python levers.py --model NAME --levers 0|1|2 --out FILE     with Ollama (resumes)
+    python levers.py --model NAME --levers 0|1|2|4 --out FILE     with Ollama (resumes)
     python levers.py --report FILE...
 
 0  as in `extract.py`: each sentence is given a project by itself;
 1  method A: the project is that of the conversation, found as the chat finds
    it (`onda.recall`); links from the order of the conversation;
 2  as 1, with four examples in the way people write in a chat.
+
+4  two readings, 1 and 2, both with --person: an entry stays only if both have
+   it. Kind and links are those of the first reading.
+
+--name drops a sentence that only names the project ("so, the aquarium..").
+--corrects adds a request (what is left to try of lever 3, the JSON schema): which
+entry already in memory does this sentence say is wrong, and which words of the
+two disagree? The code checks that the words are there.
 
 --person adds a second, short question to 1 and 2: is a sentence that names no
 project about the project of the conversation, or about the person? Without it
@@ -526,6 +534,98 @@ def run(case: dict[str, Any], levers: int, ask: Any, person: bool = False) -> di
         x.SYSTEM, x.chat, x.make_links, x.named_project = system, chat, links, named
 
 
+CORRECTS = """\
+TERZA RICHIESTA: ogni frase qui sotto cambia o smentisce una voce della MEMORIA?
+Solo se parlano della stessa identica cosa e una parte della voce non vale più.
+- "voce": la voce cambiata, o "none"
+- "vecchio": le poche parole della voce che non valgono più, copiate
+- "nuovo": le poche parole della frase che le sostituiscono, copiate
+Se la frase parla di un'altra cosa (un altro oggetto, un altro posto), o aggiunge
+soltanto qualcosa, "voce" è "none" e il resto è "".
+ESEMPIO, con in memoria [V1] "La moka piccola fa 3 tazze.":
+"nn 3 ma 4 tazze la moka piccola" -> V1, "3 tazze", "4 tazze"
+"la moka grande fa 6 tazze" -> none, "", ""
+"la moka piccola è rossa" -> none, "", \"\""""
+
+
+def only_a_name(quote: str) -> bool:
+    """"So, the aquarium..": naming a project says nothing about it."""
+
+    names = {w for name, _ in x.PROJECTS for w in x.stems(name)}
+    return bool(x.stems(quote)) and x.stems(quote) <= names and not x.numbers(quote)
+
+
+def ask_corrections(case: dict[str, Any], got: dict[str, Any], ask: Any) -> None:
+    """Sets `corrects` where the model finds it and the code can check it."""
+
+    memory = [(f"V{i}", p, k, t) for i, (p, k, t) in enumerate(case["old"], 1)]
+    memory += [(e["key"], e["project"], e["kind"], e["quote"]) for e in got["kept"]]
+    order = [m[0] for m in memory]
+    taken = {e["corrects"] for e in got["kept"]}
+    open_: dict[str, tuple[dict[str, Any], dict[str, str]]] = {}
+    for e in got["kept"]:
+        if e["kind"] == "web" or e["corrects"]:
+            continue
+        near = {
+            key: text for key, p, kind, text in memory[: order.index(e["key"])]
+            if p == e["project"] != "none" and kind not in ("web", "tried") and key not in taken
+        }
+        if near:
+            open_[e["key"]] = (e, near)
+    if not open_:
+        return
+    shown = {k: t for _, near in open_.values() for k, t in near.items()}
+    talk, _ = x.number(case["talk"], case.get("pasted"))
+    question = "\n".join(
+        [CORRECTS, "MEMORIA", *(f"[{k}] {t}" for k, t in shown.items())]
+        + ["FRASI", *(f"[{k}] {e['quote']}" for k, (e, _) in open_.items())]
+    )
+    text_ = {"type": "string"}
+    schema = {
+        "type": "object", "required": list(open_),
+        "properties": {
+            k: {
+                "type": "object", "required": ["voce", "vecchio", "nuovo"],
+                "properties": {"voce": {"type": "string", "enum": ["none", *near]}, "vecchio": text_, "nuovo": text_},
+            }
+            for k, (_, near) in open_.items()
+        },
+    }
+    start = time.monotonic()
+    text = ask(x.SYSTEM.split("\n\nSECONDA RICHIESTA")[0], [f"CONVERSAZIONE\n{talk}", "{}", question], schema, 400)
+    got["calls"].append({"text": text, "seconds": round(time.monotonic() - start, 1)})
+    said = json.loads(text)
+    for k, (e, near) in open_.items():
+        a = said[k]
+        old, new = x.words(a["vecchio"]), x.words(a["nuovo"])
+        there = near.get(a["voce"])
+        if there is None or not old or not new or old == new:
+            continue
+        if f" {old} " in f" {x.words(there)} " and f" {new} " in f" {x.words(e['quote'])} ":
+            e["corrects"] = a["voce"]
+            if e["kind"] == "tried":  # "not 12 but only 8" is no failed try
+                e["kind"], e["outcome"] = "stated", "none"
+
+
+def read(case: dict[str, Any], levers: int, ask: Any, person: bool, name: bool, corrects: bool) -> dict[str, Any]:
+    got = run(case, 1 if levers == 4 else levers, ask, person or levers == 4)
+    if levers == 4:
+        other = run(case, 2, ask, True)
+        both = {e["quote"] for e in other["kept"]}
+        got["kept"] = [e for e in got["kept"] if e["quote"] in both]
+        got["calls"] += other["calls"]
+    if name:
+        got["kept"] = [e for e in got["kept"] if not only_a_name(e["quote"])]
+    left = {f"V{i}" for i in range(1, len(case["old"]) + 1)} | {e["key"] for e in got["kept"]}
+    for e in got["kept"]:
+        e["corrects"] = e["corrects"] if e["corrects"] in left else None
+    if corrects:
+        ask_corrections(case, got, ask)
+    if levers:
+        got["links"] = order_links(got["kept"], case["old"])
+    return got
+
+
 def judge(case: dict[str, Any], got: dict[str, Any], quiet: bool) -> dict[str, Any]:
     left = list(got["kept"])
     place: dict[int, str] = {}
@@ -620,7 +720,9 @@ def main() -> None:
     p.add_argument("--recorded", type=Path)
     p.add_argument("--report", type=Path, nargs="+")
     p.add_argument("--model")
-    p.add_argument("--levers", type=int, choices=(0, 1, 2))
+    p.add_argument("--levers", type=int, choices=(0, 1, 2, 4))
+    p.add_argument("--name", action="store_true")
+    p.add_argument("--corrects", action="store_true")
     p.add_argument("--person", action="store_true")
     p.add_argument("--sets", nargs="+", default=["real", "chatty", "known"])
     p.add_argument("--out", type=Path)
@@ -638,7 +740,7 @@ def main() -> None:
     if not a.model or a.levers is None or not a.out:
         p.error("--model, --levers and --out are needed")
     done: dict[str, Any] = json.loads(a.out.read_text(encoding="utf-8")) if a.out.exists() else {}
-    settings = [a.model, a.levers, a.person]
+    settings = [a.model, a.levers, a.person, a.name, a.corrects]
     if any(r.get("settings") != settings for r in done.values()):
         p.error(f"{a.out} was measured with other settings: use another file")
     real_chat = x.chat
@@ -656,7 +758,7 @@ def main() -> None:
     for name in a.sets:
         for i, case in enumerate(SETS[name]):
             if f"{name}:{i}" not in done:
-                done[f"{name}:{i}"] = {**run(case, a.levers, ask, a.person), "settings": settings}
+                done[f"{name}:{i}"] = {**read(case, a.levers, ask, a.person, a.name, a.corrects), "settings": settings}
                 a.out.write_text(json.dumps(done, ensure_ascii=False, indent=1), encoding="utf-8")
     print(table(a.out.stem, done))
 
