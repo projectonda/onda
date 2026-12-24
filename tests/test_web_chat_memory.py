@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -11,6 +12,8 @@ from typing import Any
 
 import httpx
 import pytest
+import trio
+import trio.testing
 
 from onda.interview import Interview
 from onda.llm import EchoBackend, OllamaBackend, build_prompt
@@ -323,6 +326,42 @@ async def test_nothing_changes_under_an_answer(home: Home) -> None:
         assert e.value.code == "chat_busy"
     await gen.aclose()  # Stop: nothing is kept
     assert len(home.store.messages(first)) == 2
+
+
+@pytest.mark.trio
+async def test_phone_and_computer_at_the_same_moment(home: Home, monkeypatch: pytest.MonkeyPatch) -> None:
+    await home.ask("uno")
+    one = home.store.conversations()[0].id
+    await home.chat.new()
+    await home.ask("due")
+    two = home.store.conversations()[0].id
+    # Slow the disk down in the middle of "open", then start an answer.
+    real = home.store.conversation
+
+    def slow(conversation_id: int) -> Any:
+        time.sleep(0.05)
+        return real(conversation_id)
+
+    monkeypatch.setattr(home.store, "conversation", slow)
+    states: list[dict[str, Any]] = []
+
+    async def load() -> None:
+        states.append(await home.chat.load())
+
+    async with trio.open_nursery() as nursery:
+        # Trio starts tasks in any order: wait until "open" holds the chat.
+        # Were the answer first, "open" would rightly be refused as busy.
+        nursery.start_soon(home.chat.open, one)
+        await trio.testing.wait_all_tasks_blocked()
+        for _ in range(3):
+            nursery.start_soon(load)
+        await trio.testing.wait_all_tasks_blocked()
+        nursery.start_soon(home.ask, "tre")
+    said = {one: "uno", two: "due"}
+    for state in states:  # never the id of one with the messages of the other
+        assert state["messages"][0]["content"] == said[state["conversation_id"]]
+    assert [m.content for m in home.store.messages(one)][::2] == ["uno", "tre"]
+    assert len(home.store.messages(two)) == 2
 
 
 @pytest.mark.trio

@@ -125,7 +125,7 @@ anywhere in the package. Native library dependencies of the wheels (e.g.
 Network access to PyPI is needed at build time, not at install time.
 
 Package version: `0.3.0~m1-1`, set in `packaging/deb/build.sh`
-(`--version`). The Python package inside says `0.3.0.dev1` until the v0.3.0
+(`--version`). The Python package inside says `0.3.0.dev2` until the v0.3.0
 release (`pyproject.toml` and `onda.__version__`).
 
 ## Verifying (M1 PASS)
