@@ -78,6 +78,22 @@ small, .muted { color: var(--muted); }
 .server { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
 .server h2 { font-size: 1rem; margin: 0 0 4px; }
 .server button { margin-top: 8px; }
+.danger { color: var(--err); }
+.entry .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.entry p { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.entry a { overflow-wrap: anywhere; color: var(--accent); }
+/* Without a border they look like titles, not like something to tap. */
+[data-screen="projects"] summary, [data-screen="project"] summary, [data-screen="about"] summary {
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+}
+[data-screen="projects"] summary::before, [data-screen="project"] summary::before,
+[data-screen="about"] summary::before { content: "+"; margin-right: 8px; color: var(--accent); }
+[data-screen="project"] details, [data-screen="about"] details { margin: 0; }
+.entry small { display: block; }
+.entry.corrected > p { text-decoration: line-through; color: var(--muted); }
 .phone { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; overflow-wrap: anywhere; }
 .phone p { margin: 0; }
 .phone img { width: min(15rem, 100%); border-radius: 8px; }

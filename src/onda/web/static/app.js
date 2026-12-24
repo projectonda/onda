@@ -19,6 +19,7 @@
     interviewOpen: false, // some interview questions have no answer yet
     completed: false, // the wizard was finished: the engine page can go back
     chatAbort: null, // AbortController of the answer being streamed
+    project: null, // id of the project on the page
     setupWatch: null, // timer: was the setup completed on the phone?
   };
 
@@ -555,6 +556,278 @@
     $("#interview-invite").hidden = !state.interviewOpen; // loadChat hides it in a conversation
     show("home");
     await loadChat();
+    const memory = (await api("GET", "/api/memory/projects")).ok;
+    $("#open-projects").hidden = !memory;
+    $("#open-about").hidden = !memory;
+  }
+
+  // ---- Projects and "Cosa so di te" -----------------------------------------------------
+
+  function day(iso) {
+    return new Date(iso).toLocaleDateString(state.lang, { day: "numeric", month: "short", year: "numeric" });
+  }
+
+  function button(key, cls, fn) {
+    const b = el("button", t(key), cls);
+    b.type = "button";
+    b.addEventListener("click", () => fn(b));
+    return b;
+  }
+
+  // One change on the server, then the page again.
+  function change(b, path, body, reload) {
+    return busy(b, async () => {
+      const r = await api("POST", "/api/memory/" + path, body);
+      if (!r.ok) return showError(r.data);
+      return reload();
+    });
+  }
+
+  // A small form that opens in place of the buttons of a card.
+  function inlineForm(card, field, submit) {
+    const actions = card.querySelector(".actions");
+    const form = el("form", undefined, "stack");
+    const row = el("div", undefined, "row");
+    const close = () => {
+      form.remove();
+      actions.hidden = false;
+    };
+    row.append(button("memory.cancel", "", close), el("button", t("memory.save"), "primary"));
+    form.append(field, row);
+    form.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      submit(row.lastChild, field.value);
+    });
+    actions.hidden = true;
+    card.append(form);
+    field.focus();
+  }
+
+  function textField(value, max, label) {
+    const field = el("textarea");
+    field.rows = 3;
+    field.maxLength = max;
+    field.required = true;
+    field.value = value;
+    field.setAttribute("aria-label", label);
+    return field;
+  }
+
+  function linkText(link) {
+    return t("memory.link_" + link.type + (link.of ? "" : "_back"), { what: link.content });
+  }
+
+  function entryCard(e, projects, here, reload) {
+    const card = el("article", undefined, "server entry" + (e.state === "corrected" ? " corrected" : ""));
+    const about = [t("memory.kind_" + e.kind)];
+    if (e.outcome) about.push(t("memory.outcome_" + e.outcome));
+    if (e.state === "corrected") about.push(t("memory.corrected"));
+    about.push(day(e.created_at));
+    card.append(el("small", about.join(" · ")), el("p", e.content));
+    // The server accepts only http and https; checked here too, since an
+    // address with "javascript:" would run in this page.
+    if (e.url && /^https?:/.test(e.url)) {
+      const a = el("a", e.url);
+      a.href = e.url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      card.append(a);
+    }
+    for (const link of e.links) card.append(el("small", linkText(link)));
+    const actions = el("div", undefined, "actions");
+    if (e.state !== "corrected") {
+      actions.append(
+        button("memory.correct", "", () =>
+          inlineForm(card, textField(e.content, 500, t("memory.correct")), (b, content) =>
+            change(b, "entries/" + e.id + "/correct", { content }, reload)
+          )
+        )
+      );
+    }
+    if (here !== null || projects.length > 0) {
+      actions.append(
+        button("memory.move", "", () => {
+          const pick = el("select");
+          pick.setAttribute("aria-label", t("memory.move"));
+          for (const p of [...projects, { id: null, name: t("memory.about") }]) {
+            if (p.id === here) continue;
+            const o = el("option", p.name);
+            o.value = p.id === null ? "" : p.id;
+            pick.append(o);
+          }
+          inlineForm(card, pick, (b, value) =>
+            change(b, "entries/" + e.id + "/move", { project_id: value === "" ? null : Number(value) }, reload)
+          );
+        })
+      );
+    }
+    actions.append(
+      button("memory.delete", "danger", (b) => {
+        const linked = e.links.map(linkText).join("\n");
+        const ask = t("memory.confirm_entry") + (linked ? "\n\n" + t("memory.linked") + "\n" + linked : "");
+        if (window.confirm(ask)) change(b, "entries/" + e.id + "/delete", {}, reload);
+      })
+    );
+    card.append(actions);
+    return card;
+  }
+
+  // The form to add an entry by hand. About the owner there are only facts.
+  function entryForm(here, reload) {
+    const box = el("details");
+    box.append(el("summary", t(here === null ? "memory.add_fact" : "memory.add_entry")));
+    const form = el("form", undefined, "stack");
+    const field = (key, input) => {
+      const label = el("label");
+      label.append(el("span", t(key)), input);
+      return label;
+    };
+    const choice = (prefix, values) => {
+      const pick = el("select");
+      for (const v of values) {
+        const o = el("option", t(prefix + v));
+        o.value = v;
+        pick.append(o);
+      }
+      return pick;
+    };
+    const kind = choice("memory.kind_", here === null ? ["stated"] : ["stated", "tried", "decision", "web"]);
+    const content = textField("", 500, t("memory.text"));
+    const outcome = choice("memory.outcome_", ["works", "fails", "partial"]);
+    const url = el("input");
+    url.type = "url";
+    const outcomeField = field("memory.outcome", outcome);
+    const urlField = field("memory.url", url);
+    const adapt = () => {
+      outcomeField.hidden = kind.value !== "tried";
+      urlField.hidden = kind.value !== "web";
+      url.required = kind.value === "web";
+    };
+    kind.addEventListener("change", adapt);
+    adapt();
+    const kindField = field("memory.kind", kind);
+    kindField.hidden = here === null;
+    form.append(kindField, field("memory.text", content), outcomeField, urlField);
+    form.append(el("button", t("memory.add"), "primary"));
+    form.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const body = { project_id: here, kind: kind.value, content: content.value, outcome: outcome.value, url: url.value };
+      change(form.lastChild, "entries", body, reload);
+    });
+    box.append(form);
+    return box;
+  }
+
+  async function showProjects() {
+    const r = await api("GET", "/api/memory/projects");
+    if (!r.ok) return showError(r.data);
+    $("#projects-empty").hidden = r.data.projects.length > 0;
+    $("#projects-list").replaceChildren(
+      ...r.data.projects.map((p) => {
+        const card = el("article", undefined, "server entry");
+        card.append(el("h2", p.name));
+        card.append(
+          el("small", [t("memory.status_" + p.status), t("memory.count", { n: p.entries }), day(p.last_at)].join(" · "))
+        );
+        if (p.description) card.append(el("p", p.description));
+        card.append(button("memory.open", "", (b) => busy(b, () => showProject(p.id))));
+        return card;
+      })
+    );
+    show("projects");
+  }
+
+  async function showProject(id) {
+    const r = await api("GET", "/api/memory/projects/" + id);
+    if (!r.ok) return showError(r.data);
+    const p = r.data.project;
+    const reload = () => showProject(id);
+    if (state.project !== id || state.screen !== "project") $("#project-edit").open = false;
+    state.project = id;
+    $("#project-name").textContent = p.name;
+    $("#project-description").textContent = p.description;
+    const f = $("#project-form");
+    // Not f.name: a form has its own "name".
+    for (const key of ["name", "description", "status"]) f.elements[key].value = p[key];
+    f.dataset.count = r.data.entries.length;
+    $("#project-entries").replaceChildren(
+      entryForm(id, reload),
+      ...r.data.entries.map((e) => entryCard(e, r.data.projects, id, reload))
+    );
+    show("project");
+  }
+
+  function answerCard(q) {
+    const label = (value) => (q.option_labels[value] || {})[state.lang] || value;
+    const card = el("article", undefined, "server entry");
+    card.append(el("small", q.prompt[state.lang] || q.prompt.en));
+    card.append(q.value ? el("p", label(q.value)) : el("p", t("memory.no_answer"), "muted"));
+    const actions = el("div", undefined, "actions");
+    actions.append(
+      button("memory.edit", "", () => {
+        let field;
+        if (q.kind === "choice") {
+          field = el("select");
+          for (const value of q.options) {
+            const o = el("option", label(value));
+            o.value = value;
+            field.append(o);
+          }
+          if (q.value) field.value = q.value;
+          field.setAttribute("aria-label", t("memory.edit"));
+        } else {
+          field = textField(q.value || "", q.max_len, t("memory.edit"));
+        }
+        inlineForm(card, field, (b, value) =>
+          busy(b, async () => {
+            const r = await api("POST", "/api/interview/answer", { question_id: q.id, value });
+            if (!r.ok) return showError(r.data);
+            return showAbout();
+          })
+        );
+      })
+    );
+    if (q.value) {
+      actions.append(
+        button("memory.delete", "danger", (b) => {
+          if (!window.confirm(t("memory.confirm_answer"))) return;
+          change(b, "answers/" + q.id + "/delete", {}, async () => {
+            // Deleted on purpose: do not ask again at the next login.
+            await api("POST", "/api/interview/later", {});
+            return showAbout();
+          });
+        })
+      );
+    }
+    card.append(actions);
+    return card;
+  }
+
+  async function showAbout() {
+    const r = await api("GET", "/api/memory/about");
+    if (!r.ok) return showError(r.data);
+    state.interviewOpen = r.data.answers.some((q) => q.required && !q.value);
+    $("#about-answers").replaceChildren(...r.data.answers.map(answerCard));
+    $("#about-entries").replaceChildren(
+      entryForm(null, showAbout),
+      ...r.data.entries.map((e) => entryCard(e, r.data.projects, null, showAbout))
+    );
+    $("#about-notes-box").hidden = r.data.notes.length === 0;
+    $("#about-notes").replaceChildren(
+      ...r.data.notes.map((n) => {
+        const card = el("article", undefined, "server entry");
+        card.append(el("small", day(n.created_at)), el("p", n.content));
+        const actions = el("div", undefined, "actions");
+        actions.append(
+          button("memory.delete", "danger", (b) => {
+            if (window.confirm(t("memory.confirm_note"))) change(b, "notes/" + n.id + "/delete", {}, showAbout);
+          })
+        );
+        card.append(actions);
+        return card;
+      })
+    );
+    show("about");
   }
 
   // ---- Chat (one conversation, streamed answers) ---------------------------------------
@@ -722,6 +995,9 @@
       if (state.screen === "home") showHome();
       if (state.screen === "setup") showSetup();
       if (state.screen === "phone") showPhone();
+      if (state.screen === "projects") showProjects();
+      if (state.screen === "project") showProject(state.project);
+      if (state.screen === "about") showAbout();
       if (state.screen === "summary") showSummary();
     });
     on("#logout", "click", async () => {
@@ -777,6 +1053,37 @@
     });
     on("#open-phone", "click", () => showPhone());
     on("#phone-back", "click", () => showHome());
+
+    // From one page to another: start at the top, without an old error.
+    const go = (fn) => (ev) => busy(ev.target, fn).then(() => window.scrollTo(0, 0));
+    for (const b of $$("[data-home]")) b.addEventListener("click", () => busy(b, showHome));
+    on("#open-projects", "click", go(showProjects));
+    on("#open-about", "click", go(showAbout));
+    on("#project-back", "click", go(showProjects));
+    on("#project-new-form", "submit", (ev) => {
+      ev.preventDefault();
+      const f = ev.target;
+      busy(f.querySelector("button"), async () => {
+        const body = { name: f.elements.name.value, description: f.elements.description.value };
+        const r = await api("POST", "/api/memory/projects", body);
+        if (!r.ok) return showError(r.data);
+        f.reset();
+        $("#project-new").open = false;
+        return showProject(r.data.id);
+      });
+    });
+    on("#project-form", "submit", (ev) => {
+      ev.preventDefault();
+      const f = ev.target;
+      const body = {};
+      for (const key of ["name", "description", "status"]) body[key] = f.elements[key].value;
+      $("#project-edit").open = false;
+      change(f.querySelector("button.primary"), "projects/" + state.project, body, () => showProject(state.project));
+    });
+    on("#project-delete", "click", (ev) => {
+      const ask = t("memory.confirm_project", { n: $("#project-form").dataset.count });
+      if (window.confirm(ask)) change(ev.target, "projects/" + state.project + "/delete", {}, showProjects);
+    });
 
     on("#detect", "click", (ev) => busy(ev.target, detect));
     on("#custom-form", "submit", (ev) => {

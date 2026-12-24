@@ -178,6 +178,71 @@
       </div>
     </section>
 
+    <section data-screen="projects" hidden>
+      <button type="button" class="link" data-home data-i18n="llm.back_home"></button>
+      <h1 data-i18n="memory.projects"></h1>
+      <p class="note" data-i18n="memory.not_in_chat"></p>
+      <p id="projects-empty" class="muted" data-i18n="memory.no_projects" hidden></p>
+      <div id="projects-list" class="stack"></div>
+      <details id="project-new">
+        <summary data-i18n="memory.new_project"></summary>
+        <form id="project-new-form" class="stack">
+          <label><span data-i18n="memory.name"></span>
+            <input name="name" maxlength="100" autocomplete="off" required>
+          </label>
+          <label><span data-i18n="memory.description"></span>
+            <textarea name="description" rows="2" maxlength="500"></textarea>
+          </label>
+          <button class="primary" data-i18n="memory.create"></button>
+        </form>
+      </details>
+    </section>
+
+    <section data-screen="project" hidden>
+      <button type="button" class="link" id="project-back" data-i18n="memory.all_projects"></button>
+      <h1 id="project-name"></h1>
+      <p id="project-description"></p>
+      <details id="project-edit">
+        <summary data-i18n="memory.edit_project"></summary>
+        <form id="project-form" class="stack">
+          <label><span data-i18n="memory.name"></span>
+            <input name="name" maxlength="100" autocomplete="off" required>
+          </label>
+          <label><span data-i18n="memory.description"></span>
+            <textarea name="description" rows="2" maxlength="500"></textarea>
+          </label>
+          <label><span data-i18n="memory.status"></span>
+            <select name="status">
+              <option value="active" data-i18n="memory.status_active"></option>
+              <option value="paused" data-i18n="memory.status_paused"></option>
+              <option value="done" data-i18n="memory.status_done"></option>
+            </select>
+          </label>
+          <div class="row">
+            <button type="button" id="project-delete" class="danger" data-i18n="memory.delete_project"></button>
+            <button class="primary" data-i18n="memory.save"></button>
+          </div>
+        </form>
+      </details>
+      <div id="project-entries" class="stack"></div>
+    </section>
+
+    <section data-screen="about" hidden>
+      <button type="button" class="link" data-home data-i18n="llm.back_home"></button>
+      <h1 data-i18n="memory.about"></h1>
+      <p class="note" data-i18n="memory.not_in_chat"></p>
+      <h2 data-i18n="memory.answers"></h2>
+      <div id="about-answers" class="stack"></div>
+      <h2 data-i18n="memory.facts"></h2>
+      <p class="muted" data-i18n="memory.facts_help"></p>
+      <div id="about-entries" class="stack"></div>
+      <div id="about-notes-box" hidden>
+        <h2 data-i18n="memory.notes"></h2>
+        <p class="muted" data-i18n="memory.notes_help"></p>
+        <div id="about-notes" class="stack"></div>
+      </div>
+    </section>
+
     <section data-screen="home" hidden>
       <div class="home-head">
         <h1 id="home-title" data-i18n="home.title"></h1>
@@ -186,6 +251,8 @@
           <summary data-i18n="home.menu"></summary>
           <div class="menu-body">
             <button type="button" id="chat-new" data-i18n="chat.new" hidden></button>
+            <button type="button" id="open-projects" data-i18n="memory.projects" hidden></button>
+            <button type="button" id="open-about" data-i18n="memory.about" hidden></button>
             <button type="button" id="change-engine"></button>
             <button type="button" id="open-phone" data-i18n="phone.title"></button>
             <button type="button" id="open-interview" data-i18n="home.interview" hidden></button>

@@ -27,7 +27,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from .memory import SOURCE_SELF, MemoryStore, validate_source
+from .memory import SOURCE_SELF, Fragment, MemoryStore, validate_source
 
 SCHEMA_VERSION = 2
 MAX_CONTENT = 500  # one idea, not a document
@@ -121,6 +121,10 @@ _MIGRATE_1_TO_2 = (
 
 class ForgottenError(ValueError):
     """The owner deleted this: it must not be stored again."""
+
+
+class NameTakenError(ValueError):
+    """Two projects with the same name could not be told apart."""
 
 
 @dataclass(frozen=True)
@@ -312,7 +316,7 @@ class ProjectStore:
     def _free_name(self, name: str, project_id: int | None = None) -> str:
         name = _text(name, "project name", 100)
         if any(split_words(p.name) == split_words(name) and p.id != project_id for p in self.projects()):
-            raise ValueError("a project with this name exists already")
+            raise NameTakenError("a project with this name exists already")
         return name
 
     def add_project(self, name: str, description: str = "", *, confirmed: bool = True) -> Project:
@@ -465,18 +469,10 @@ class ProjectStore:
             )
             # The entry's own text too: it may be handwritten, or an idea in
             # other words than the quote, which the assistant then repeated.
-            words = split_words(row["content"])
-            graves = [(_hash(words), len(words))] if words else []
+            self._bury_text(row["content"])
             if row["quote_hash"] is not None:
-                graves.append((row["quote_hash"], row["quote_words"]))
+                self._bury(row["quote_hash"], row["quote_words"])
             last = self._last_message()
-            for quote_hash, count in graves:
-                self._run(
-                    "INSERT INTO tombstones(quote_hash, quote_words, upto_message, created_at) "
-                    "VALUES (?, ?, ?, ?) ON CONFLICT(quote_hash, quote_words) "
-                    "DO UPDATE SET upto_message = excluded.upto_message",
-                    quote_hash, count, last, _now(),
-                )
             # Its conversation may tell the same fact in other words.
             self._run(
                 "UPDATE conversations SET prompt_after = ? WHERE id = ?", last, row["conversation_id"]
@@ -622,7 +618,34 @@ class ProjectStore:
             for c in self.conversations():
                 self.delete_conversation(c.id, with_entries=with_entries)
 
+    # ---- Notes of v0.1/v0.2 (`onda remember`) ----------------------------------
+
+    def notes(self) -> list[Fragment]:
+        rows = self._all("SELECT id, content, tags, created_at, source FROM fragments ORDER BY id")
+        return [Fragment(**dict(r)) for r in rows]
+
+    def delete_note(self, note_id: int) -> None:
+        """As an entry: overwritten in the file (MemoryStore.forget is not) and buried."""
+
+        with self.transaction():
+            row = self._one("SELECT content FROM fragments WHERE id = ?", note_id)
+            self._bury_text(row["content"])
+            self._run("DELETE FROM fragments WHERE id = ?", note_id)
+
     # ---- Tombstones ----------------------------------------------------------
+
+    def _bury_text(self, text: str) -> None:
+        words = split_words(text)
+        if words:
+            self._bury(_hash(words), len(words))
+
+    def _bury(self, quote_hash: str, count: int) -> None:
+        self._run(
+            "INSERT INTO tombstones(quote_hash, quote_words, upto_message, created_at) "
+            "VALUES (?, ?, ?, ?) ON CONFLICT(quote_hash, quote_words) "
+            "DO UPDATE SET upto_message = excluded.upto_message",
+            quote_hash, count, self._last_message(), _now(),
+        )
 
     def _last_message(self) -> int:
         """The highest id ever given, also if that message is gone."""

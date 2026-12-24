@@ -22,6 +22,7 @@ from ..log import get_logger
 from .app import WebContext, build_app
 from .auth import Authenticator, AuthStore, LoginThrottle, format_setup_code
 from .chat import ChatService
+from .memory import MemoryService
 from .wizard import WizardService
 
 log = get_logger(__name__)
@@ -40,10 +41,12 @@ class WebUI:
         clock: Callable[[], float] = time.time,
         wizard: WizardService | None = None,
         chat: ChatService | None = None,
+        memory: MemoryService | None = None,
     ) -> None:
         self.settings = settings
         self.wizard = wizard
         self.chat = chat
+        self.memory = memory
         self.store = AuthStore(settings.auth_path)
         self.auth = Authenticator(self.store, node_name=settings.name, hasher=hasher, clock=clock)
         self.throttle = LoginThrottle()
@@ -57,6 +60,7 @@ class WebUI:
                 clock=clock,
                 wizard=wizard,
                 chat=chat,
+                memory=memory,
                 web_host=settings.web_host,
                 web_port=settings.web_port,
             ),
@@ -91,6 +95,8 @@ class WebUI:
 
     def close(self) -> None:
         self.store.close()
+        if self.memory is not None:
+            self.memory.close()
 
 
 __all__ = ["WebUI", "bind_address"]

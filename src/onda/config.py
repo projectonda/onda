@@ -230,6 +230,16 @@ class OndaSettings(BaseSettings):
         description="Maximum tokens of one chat answer.",
     )
 
+    # --- v0.3: projects and memory in the web UI (M3) ---------------------------
+    #
+    # Only used when web_enabled is on. Adds tables to memory.sqlite, which
+    # older versions still open. See docs/v0.3-m3.md.
+    web_memory_enabled: bool = Field(
+        default=True,
+        description="Serve the pages on projects and on what Onda knows about "
+        "its owner, and /api/memory (only with web_enabled).",
+    )
+
     # --- Misc -----------------------------------------------------------------
 
     log_level: str = Field(default="INFO")
