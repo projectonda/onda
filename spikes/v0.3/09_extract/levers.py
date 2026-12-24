@@ -13,9 +13,8 @@
    it. Kind and links are those of the first reading.
 
 --name drops a sentence that only names the project ("so, the aquarium..").
---corrects adds a request (what is left to try of lever 3, the JSON schema): which
-entry already in memory does this sentence say is wrong, and which words of the
-two disagree? The code checks that the words are there.
+--corrects adds a short request for each pair of an entry and an earlier one of the
+same project that share a word: does the second replace the first?
 
 --person adds a second, short question to 1 and 2: is a sentence that names no
 project about the project of the conversation, or about the person? Without it
@@ -534,18 +533,23 @@ def run(case: dict[str, Any], levers: int, ask: Any, person: bool = False) -> di
         x.SYSTEM, x.chat, x.make_links, x.named_project = system, chat, links, named
 
 
-CORRECTS = """\
-TERZA RICHIESTA: ogni frase qui sotto cambia o smentisce una voce della MEMORIA?
-Solo se parlano della stessa identica cosa e una parte della voce non vale più.
-- "voce": la voce cambiata, o "none"
-- "vecchio": le poche parole della voce che non valgono più, copiate
-- "nuovo": le poche parole della frase che le sostituiscono, copiate
-Se la frase parla di un'altra cosa (un altro oggetto, un altro posto), o aggiunge
-soltanto qualcosa, "voce" è "none" e il resto è "".
-ESEMPIO, con in memoria [V1] "La moka piccola fa 3 tazze.":
-"nn 3 ma 4 tazze la moka piccola" -> V1, "3 tazze", "4 tazze"
-"la moka grande fa 6 tazze" -> none, "", ""
-"la moka piccola è rossa" -> none, "", \"\""""
+# A request of its own, without the conversation. As a field after the other
+# instructions ("which entry does it change?", 2026-12-24) the model answered
+# "none" to four corrections of five.
+PAIR = """\
+Ricevi due frasi della stessa persona: PRIMA e DOPO. DOPO è scritta in fretta, con errori ("nn" vuol dire non).
+Di' in che rapporto stanno:
+- "aggiorna": parlano della stessa identica cosa, e DOPO dà un valore, una data o una scelta diversa al posto di quella di PRIMA
+- "altra cosa": parlano di due cose diverse, anche se simili (un altro oggetto, un altro posto)
+- "aggiunge": la stessa cosa, ma quello che dice PRIMA resta vero
+Esempi:
+PRIMA "La moka piccola fa 3 tazze." DOPO "nn 3 ma 4 tazze la moka piccola" -> aggiorna
+PRIMA "La moka piccola fa 3 tazze." DOPO "la moka grande fa 6 tazze" -> altra cosa
+PRIMA "La moka piccola fa 3 tazze." DOPO "la moka piccola è rossa" -> aggiunge"""
+PAIRS = {
+    "type": "object", "required": ["rapporto"],
+    "properties": {"rapporto": {"type": "string", "enum": ["aggiorna", "altra cosa", "aggiunge"]}},
+}
 
 
 def only_a_name(quote: str) -> bool:
@@ -556,53 +560,28 @@ def only_a_name(quote: str) -> bool:
 
 
 def ask_corrections(case: dict[str, Any], got: dict[str, Any], ask: Any) -> None:
-    """Sets `corrects` where the model finds it and the code can check it."""
+    """Sets `corrects` where the model finds it, among the entries that share a word."""
 
     memory = [(f"V{i}", p, k, t) for i, (p, k, t) in enumerate(case["old"], 1)]
     memory += [(e["key"], e["project"], e["kind"], e["quote"]) for e in got["kept"]]
     order = [m[0] for m in memory]
-    taken = {e["corrects"] for e in got["kept"]}
-    open_: dict[str, tuple[dict[str, Any], dict[str, str]]] = {}
     for e in got["kept"]:
         if e["kind"] == "web" or e["corrects"]:
             continue
-        near = {
-            key: text for key, p, kind, text in memory[: order.index(e["key"])]
-            if p == e["project"] != "none" and kind not in ("web", "tried") and key not in taken
-        }
-        if near:
-            open_[e["key"]] = (e, near)
-    if not open_:
-        return
-    shown = {k: t for _, near in open_.values() for k, t in near.items()}
-    talk, _ = x.number(case["talk"], case.get("pasted"))
-    question = "\n".join(
-        [CORRECTS, "MEMORIA", *(f"[{k}] {t}" for k, t in shown.items())]
-        + ["FRASI", *(f"[{k}] {e['quote']}" for k, (e, _) in open_.items())]
-    )
-    text_ = {"type": "string"}
-    schema = {
-        "type": "object", "required": list(open_),
-        "properties": {
-            k: {
-                "type": "object", "required": ["voce", "vecchio", "nuovo"],
-                "properties": {"voce": {"type": "string", "enum": ["none", *near]}, "vecchio": text_, "nuovo": text_},
-            }
-            for k, (_, near) in open_.items()
-        },
-    }
-    start = time.monotonic()
-    text = ask(x.SYSTEM.split("\n\nSECONDA RICHIESTA")[0], [f"CONVERSAZIONE\n{talk}", "{}", question], schema, 400)
-    got["calls"].append({"text": text, "seconds": round(time.monotonic() - start, 1)})
-    said = json.loads(text)
-    for k, (e, near) in open_.items():
-        a = said[k]
-        old, new = x.words(a["vecchio"]), x.words(a["nuovo"])
-        there = near.get(a["voce"])
-        if there is None or not old or not new or old == new:
-            continue
-        if f" {old} " in f" {x.words(there)} " and f" {new} " in f" {x.words(e['quote'])} ":
-            e["corrects"] = a["voce"]
+        taken = {o["corrects"] for o in got["kept"]}
+        fits: dict[str, int] = {}
+        for key, p, kind, text in memory[: order.index(e["key"])]:
+            same = len(x.stems(e["quote"]) & x.stems(text))
+            if p != e["project"] or p == "none" or kind in ("web", "tried") or key in taken or not same:
+                continue
+            start = time.monotonic()
+            said = ask(PAIR, [f'PRIMA "{text}"\nDOPO "{e["quote"]}"'], PAIRS, 60)
+            got["calls"].append({"text": said, "seconds": round(time.monotonic() - start, 1)})
+            if json.loads(said)["rapporto"] == "aggiorna":
+                fits[key] = same
+        best = [k for k, n in fits.items() if n == max(fits.values())]
+        if len(best) == 1:  # two fit equally well: none
+            e["corrects"] = best[0]
             if e["kind"] == "tried":  # "not 12 but only 8" is no failed try
                 e["kind"], e["outcome"] = "stated", "none"
 
