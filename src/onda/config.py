@@ -91,6 +91,14 @@ class OndaSettings(BaseSettings):
         "or mistral:7b — anything Ollama can serve will work.",
     )
     llm_timeout_s: float = Field(default=120.0, ge=1.0)
+    ollama_num_ctx: int = Field(
+        default=8192,
+        ge=2048,
+        le=262144,
+        description="v0.3 (M3): context window asked of Ollama, in tokens, only "
+        "with web_enabled. Ollama's own default varies with version and memory, "
+        "and what does not fit is dropped without a word.",
+    )
 
     # --- v0.3: OpenAI-compatible backend + local-endpoint guard --------------
     #

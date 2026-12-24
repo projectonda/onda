@@ -424,17 +424,24 @@ class Node:
         )
         # Callables, not values: a new engine chosen in the wizard replaces
         # self.llm and self.settings, and the next chat message must use it.
-        chat = (
-            ChatService(backend=lambda: self.llm, settings=lambda: self.settings)
-            if self.settings.web_chat_enabled
-            else None
-        )
+        chat: ChatService | None = None
         memory = None
         if self.settings.web_memory_enabled:
             from .projects import ProjectStore
             from .web.memory import MemoryService
 
             memory = MemoryService(ProjectStore(self.settings.memory_path), self.interview)
+        if self.settings.web_chat_enabled and memory is not None:
+            from .web.chat_memory import MemoryChatService
+
+            chat = MemoryChatService(
+                store=memory.store,
+                interview=self.interview,
+                backend=lambda: self.llm,
+                settings=lambda: self.settings,
+            )
+        elif self.settings.web_chat_enabled:
+            chat = ChatService(backend=lambda: self.llm, settings=lambda: self.settings)
         return WebUI(self.settings, wizard=wizard, chat=chat, memory=memory)
 
     def _apply_wizard_settings(self, settings: OndaSettings) -> None:

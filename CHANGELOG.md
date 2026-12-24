@@ -8,11 +8,19 @@ entry that talks about removing existing behavior should be very rare.
 
 ### Added
 
+* **M3, chat with memory** (`src/onda/recall.py`, `src/onda/web/chat_memory.py`,
+  `docs/v0.3-m3.md`): the answers take into account the interview, the facts
+  about the owner and the entries of the project the question is about, shown
+  above the answer and changeable. **Conversations are now kept on disk**, with
+  a page to read, continue and delete them; after 15 minutes without messages a
+  new one begins. What is deleted leaves the prompt, also where the assistant
+  had repeated it in other words. Off with `ONDA_WEB_MEMORY_ENABLED=false`.
+* **`ONDA_OLLAMA_NUM_CTX`** (8192): the context asked of Ollama when the web UI
+  is on, instead of its default, which changes with version and memory.
 * **M3, pages "I tuoi progetti" and "Cosa so di te"** (`src/onda/web/memory.py`,
   `docs/v0.3-m3.md`): create projects, add, correct, move and delete entries by
   hand; see and change the interview answers; see and delete the notes of
-  `onda remember`. Deleted text is overwritten in the files. The chat does not
-  read them yet. On with the web UI; `ONDA_WEB_MEMORY_ENABLED=false` turns them
+  `onda remember`. Deleted text is overwritten in the files. On with the web UI; `ONDA_WEB_MEMORY_ENABLED=false` turns them
   off. `memory.sqlite` gets new tables at the first start, and older versions
   still open it.
 * **M3, store for projects, entries, links and conversations**

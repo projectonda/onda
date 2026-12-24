@@ -20,7 +20,7 @@ import re
 import sqlite3
 import threading
 import unicodedata
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -29,7 +29,7 @@ from typing import Any
 
 from .memory import SOURCE_SELF, Fragment, MemoryStore, validate_source
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 MAX_CONTENT = 500  # one idea, not a document
 MAX_DESCRIPTION = 500  # it goes into the prompt
 MAX_MESSAGE = 64000  # as MAX_ANSWER_CHARS in web/chat.py, the longest text it lets through
@@ -119,6 +119,19 @@ _MIGRATE_1_TO_2 = (
 )
 
 
+# Which entries the assistant had in front of it in which conversation. It may
+# have repeated them in its own words, which no tombstone can recognise: when
+# one is deleted, those conversations start again without their past.
+_MIGRATE_2_TO_3 = (
+    """CREATE TABLE uses (
+        entry_id         INTEGER NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+        conversation_id  INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        PRIMARY KEY (entry_id, conversation_id)
+    )""",
+    "CREATE INDEX idx_uses_conversation ON uses(conversation_id)",
+)
+
+
 class ForgottenError(ValueError):
     """The owner deleted this: it must not be stored again."""
 
@@ -171,6 +184,7 @@ class Conversation:
     project_id: int | None
     started_at: str
     last_at: str
+    prompt_after: int  # messages up to this one stay out of the prompt
 
 
 @dataclass(frozen=True)
@@ -187,7 +201,7 @@ _ENTRY = (
     "id, project_id, kind, content, url, outcome, quote, source, state, "
     "conversation_id, created_at, updated_at"
 )
-_CONVERSATION = "id, title, state, project_id, started_at, last_at"
+_CONVERSATION = "id, title, state, project_id, started_at, last_at, prompt_after"
 _MESSAGE = "id, conversation_id, role, content, created_at"
 
 
@@ -246,10 +260,11 @@ class ProjectStore:
         self._conn.execute("PRAGMA secure_delete = ON")
         with self.transaction():
             # Read inside the write lock: another process may be migrating too.
-            if self.schema_version() < SCHEMA_VERSION:
-                for statement in _MIGRATE_1_TO_2:
-                    self._conn.execute(statement)
-                self._conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            for version, statements in ((2, _MIGRATE_1_TO_2), (3, _MIGRATE_2_TO_3)):
+                if self.schema_version() < version:
+                    for statement in statements:
+                        self._conn.execute(statement)
+                    self._conn.execute(f"PRAGMA user_version = {version}")
 
     def schema_version(self) -> int:
         return int(self._one("PRAGMA user_version")[0])
@@ -362,6 +377,10 @@ class ProjectStore:
             self.project(project_id)
             for row in self._all("SELECT id FROM entries WHERE project_id = ?", project_id):
                 self.delete_entry(row["id"])
+            self._run(
+                "UPDATE conversations SET prompt_after = ? WHERE project_id = ?",
+                self._last_message(), project_id,
+            )
             self._run("DELETE FROM projects WHERE id = ?", project_id)
 
     # ---- Entries -------------------------------------------------------------
@@ -473,9 +492,12 @@ class ProjectStore:
             if row["quote_hash"] is not None:
                 self._bury(row["quote_hash"], row["quote_words"])
             last = self._last_message()
-            # Its conversation may tell the same fact in other words.
+            # Its conversation may tell the same fact in other words, and so may
+            # those where the assistant was given it.
             self._run(
-                "UPDATE conversations SET prompt_after = ? WHERE id = ?", last, row["conversation_id"]
+                "UPDATE conversations SET prompt_after = ? WHERE id = ? OR id IN "
+                "(SELECT conversation_id FROM uses WHERE entry_id = ?)",
+                last, row["conversation_id"], entry_id,
             )
             self._run("DELETE FROM entries WHERE id = ?", entry_id)
 
@@ -561,6 +583,49 @@ class ProjectStore:
             )
             return Message(**dict(self._one(f"SELECT {_MESSAGE} FROM messages WHERE id = ?", new)))
 
+    def add_turn(
+        self,
+        conversation_id: int | None,
+        question: str,
+        answer: str,
+        *,
+        project_id: int | None = None,
+        used: Collection[int] = (),
+    ) -> int:
+        """A question with its answer; returns the conversation (new if None).
+
+        `used`: the entries the assistant had in front of it. If one was
+        deleted while it was answering, this answer is out of the next prompts.
+        """
+
+        with self.transaction():
+            if conversation_id is None:
+                title = " ".join(question.split())
+                title = title if len(title) <= 60 else title[:59] + "…"
+                conversation_id = self.start_conversation(title).id
+            self.add_message(conversation_id, "user", question)
+            last = self.add_message(conversation_id, "assistant", answer).id
+            here = {r["id"] for r in self._all("SELECT id FROM entries")}
+            for entry_id in here.intersection(used):
+                self._run(
+                    "INSERT INTO uses(entry_id, conversation_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
+                    entry_id, conversation_id,
+                )
+            if not here.issuperset(used):
+                self._run(
+                    "UPDATE conversations SET prompt_after = ? WHERE id = ?", last, conversation_id
+                )
+            if any(p.id == project_id for p in self.projects()):
+                self.set_conversation_project(conversation_id, project_id)
+            return conversation_id
+
+    def forget_context(self) -> None:
+        """Every conversation goes on without its past: something that is in
+        every prompt (an interview answer, an older note) was deleted."""
+
+        with self.transaction():
+            self._run("UPDATE conversations SET prompt_after = ?", self._last_message())
+
     def messages(self, conversation_id: int) -> list[Message]:
         """All of them, for the owner to read."""
 
@@ -630,6 +695,7 @@ class ProjectStore:
         with self.transaction():
             row = self._one("SELECT content FROM fragments WHERE id = ?", note_id)
             self._bury_text(row["content"])
+            self.forget_context()
             self._run("DELETE FROM fragments WHERE id = ?", note_id)
 
     # ---- Tombstones ----------------------------------------------------------

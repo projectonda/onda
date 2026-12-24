@@ -34,6 +34,14 @@ passes a ChatService):
                                 {"type": "delta"|"done"|"error", ...}
   POST /api/chat/reset          start a new conversation
 
+Chat with memory (v0.3, M3; 503 when ONDA_WEB_MEMORY_ENABLED is off):
+
+  GET  /api/chat/history        the conversations kept, latest first
+  POST /api/chat/open           {id}: take one up again
+  POST /api/chat/delete         {id, with_entries}
+  POST /api/chat/delete-all     {with_entries}
+  POST /api/chat/project        {project}: an id, null (none) or "auto"
+
 Projects and memory (v0.3, M3; logged in, only when the node passes a
 MemoryService). Changes are POST with a JSON body:
 
@@ -92,6 +100,7 @@ from .auth import (
     SetupError,
 )
 from .chat import ChatError, ChatService
+from .chat_memory import MemoryChatService
 from .memory import MemoryPageError, MemoryService
 from .wizard import WizardError, WizardService
 
@@ -496,10 +505,10 @@ def build_app(ctx: WebContext, *, allowed_hosts: frozenset[str] = frozenset()) -
         return wrapped
 
     async def chat_state(c: ChatService, _r: Request) -> Response:
-        return JSONResponse(c.state())
+        return JSONResponse(await c.load())
 
     async def chat_reset(c: ChatService, _r: Request) -> Response:
-        return JSONResponse(c.reset())
+        return JSONResponse(await c.new())
 
     async def chat_send(c: ChatService, r: Request) -> Response:
         data = await _read_json(r, CHAT_MAX_BODY_BYTES)
@@ -516,6 +525,18 @@ def build_app(ctx: WebContext, *, allowed_hosts: frozenset[str] = frozenset()) -
             media_type="application/x-ndjson",
             headers={"x-accel-buffering": "no"},
         )
+
+    # ---- Chat with memory (M3) ----------------------------------------------------
+
+    def saved_chat_route(
+        path: str, method: str, fn: Callable[[MemoryChatService, dict[str, Any]], Awaitable[Any]]
+    ) -> Route:
+        async def endpoint(c: ChatService, request: Request) -> Response:
+            if not isinstance(c, MemoryChatService):
+                return _error(503, "memory_unavailable")
+            return JSONResponse(await fn(c, {} if method == "GET" else await _read_json(request)))
+
+        return Route("/api/chat" + path, chat_endpoint(endpoint), methods=[method])
 
     # ---- Projects and memory (M3) -----------------------------------------------
 
@@ -580,6 +601,11 @@ def build_app(ctx: WebContext, *, allowed_hosts: frozenset[str] = frozenset()) -
         Route("/api/chat", chat_endpoint(chat_state), methods=["GET"]),
         Route("/api/chat", chat_endpoint(chat_send), methods=["POST"]),
         Route("/api/chat/reset", chat_endpoint(chat_reset), methods=["POST"]),
+        saved_chat_route("/history", "GET", lambda c, _d: c.history()),
+        saved_chat_route("/open", "POST", lambda c, d: c.open(d.get("id"))),
+        saved_chat_route("/delete", "POST", lambda c, d: c.delete(d.get("id"), d.get("with_entries"))),
+        saved_chat_route("/delete-all", "POST", lambda c, d: c.delete_all(d.get("with_entries"))),
+        saved_chat_route("/project", "POST", lambda c, d: c.pin(d.get("project"))),
         memory_route("/projects", "GET", lambda m, _p, _d: m.projects()),
         memory_route("/projects", "POST", lambda m, _p, d: m.add_project(d)),
         memory_route("/projects/{id:int}", "GET", lambda m, p, _d: m.project(p["id"])),

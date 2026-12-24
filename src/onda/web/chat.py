@@ -27,7 +27,7 @@ from __future__ import annotations
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import aclosing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from ..config import OndaSettings
@@ -82,6 +82,19 @@ class ChatError(Exception):
 
 
 @dataclass
+class Context:
+    """What one answer is made with (v0.3, M3)."""
+
+    system: str
+    messages: list[ChatMessage]
+    # Sent to the page before the answer; None = nothing to say.
+    start: dict[str, Any] | None = None
+    done: dict[str, Any] = field(default_factory=dict)  # added to the last event
+    # What `ChatService._keep` needs to know, for the chat with memory.
+    details: Any = None
+
+
+@dataclass
 class Turn:
     """A reserved answer: `ChatService.begin` checked it, `run` streams it."""
 
@@ -114,11 +127,13 @@ class Turn:
         try:
             # Built here, not in `begin`: a "new conversation" arriving between
             # the two must not be answered with the old one as context.
-            prompt = svc._prompt({"role": "user", "content": self.message})
+            context = await svc._context(self.message, self.lang)
+            if context.start is not None:
+                yield {"type": "start", **context.start}
             settings = svc.settings()
             stream = svc.backend().stream_chat(
-                system=SYSTEM_PROMPTS[self.lang],
-                messages=prompt,
+                system=context.system,
+                messages=context.messages,
                 max_tokens=settings.web_chat_max_tokens,
             )
             async with aclosing(stream):
@@ -134,6 +149,11 @@ class Turn:
                         yield {"type": "delta", "text": piece}
                     if truncated:
                         break
+            # Still reserved: the next question must find this answer.
+            await svc._keep(self.message, "".join(parts), context)
+        except ChatError as exc:  # answered, but not kept
+            yield {"type": "error", "error": exc.code}
+            return
         except LLMEndpointBlocked:
             yield {"type": "error", "error": "blocked"}
             return
@@ -143,14 +163,12 @@ class Turn:
             return
         finally:
             svc._busy = False
-        answer = "".join(parts)
-        svc._append({"role": "user", "content": self.message})
-        svc._append({"role": "assistant", "content": answer})
         yield {
             "type": "done",
             "seconds": round(svc.clock() - started, 2),
             "first_token_seconds": None if first is None else round(first, 2),
             "truncated": truncated,
+            **context.done,
         }
 
 
@@ -212,6 +230,23 @@ class ChatService:
             picked.pop(0)
         return picked
 
+    # ---- What the chat with memory does in another way (chat_memory.py) ---------
+
+    async def load(self) -> dict[str, Any]:
+        """The state for the page; may read the disk."""
+
+        return self.state()
+
+    async def new(self) -> dict[str, Any]:
+        return self.reset()
+
+    async def _context(self, message: str, lang: str) -> Context:
+        return Context(SYSTEM_PROMPTS[lang], self._prompt({"role": "user", "content": message}))
+
+    async def _keep(self, message: str, answer: str, context: Context) -> None:
+        self._append({"role": "user", "content": message})
+        self._append({"role": "assistant", "content": answer})
+
     def _append(self, message: ChatMessage) -> None:
         self.messages.append(message)
         if len(self.messages) > MAX_KEPT_MESSAGES:
@@ -226,5 +261,6 @@ __all__ = [
     "SYSTEM_PROMPTS",
     "ChatError",
     "ChatService",
+    "Context",
     "Turn",
 ]
