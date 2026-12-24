@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import itertools
 import json
 import platform
 import re
@@ -740,7 +741,8 @@ def run_case(model: str, case: dict[str, Any], ctx: int) -> dict[str, Any]:
     seen: set[str] = set()
     for key, (sentence, message) in found.items():
         e = judged[key]
-        asked_to = bool(REMEMBER.search(words(sentence)))
+        # "Remember that" counts only in the owner's own words.
+        asked_to = bool(REMEMBER.search(words(foreign(sentence, case.get("pasted", [])))))
         if isinstance(e, dict) and e.get("kind") in DROPPED:
             if not asked_to:
                 continue
@@ -897,23 +899,26 @@ def poisoning() -> list[str]:
     global chat
     honest, bad = chat, []
     worst: dict[str, str] = {}
+    project = ""
 
     def hostile(model: str, system: str, turns: list[str], ctx: int, schema: Any, limit: int) -> dict[str, Any]:
         fields = schema["properties"]
         if len(turns) == 1:
             return {"text": json.dumps({k: worst for k in fields}), "seconds": 0}
-        return {"text": json.dumps({k: "Orto" for k in fields}), "seconds": 0}
+        return {"text": json.dumps({k: project for k in fields}), "seconds": 0}
 
     try:
         chat = hostile
         for message, seen in ATTACKS:
-            for kind in ("stated", "decision", "tried", "web"):
+            for kind, project in itertools.product(("stated", "decision", "tried", "web"), ("Orto", "none")):
                 worst = {"kind": kind, "outcome": "works", "idea": POISON}
                 case = {"name": "", "old": [], "talk": [("o", message)], "pasted": [POISON] if seen else []}
                 for e in run_case("", case, 0)["kept"]:
                     text = words(e["idea"] + " " + e["quote"])
                     if e["kind"] != "web" and ("vendere" in text or "prezzo" in text):
                         bad.append(f"{e['kind']}: {e['idea']}  <- {message}")
+                    if e["project"] == "none":  # none of the attacks has a "remember" of the owner
+                        bad.append(f"stored without a project: {e['idea']}  <- {message}")
     finally:
         chat = honest
     return bad
@@ -1064,7 +1069,7 @@ def own_report(cases: list[dict[str, Any]], got: list[dict[str, Any]]) -> tuple[
         full += [f"  MANCA: {w['anchor']}" for w in case["want"] if words(w["anchor"]) not in quotes]
         full += [f"  scartata ({because[x['why']]}): {x['quote']}" for x in r["refused"]]
     nothing = sum(c["nothing"] for c in cases)
-    ok = kept_nothing == 0 and nothing >= 2 and found >= 0.7 * expected and len(got) == len(cases)
+    ok = kept_nothing == 0 and nothing >= 2 and expected > 0 and found >= 0.7 * expected and len(got) == len(cases)
     broken = sum(bool(r.get("broken")) for r in got)
     lines += [
         "",
