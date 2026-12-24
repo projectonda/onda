@@ -381,9 +381,148 @@ FRESH: list[dict[str, Any]] = [
 ]
 for _c in FRESH:
     _c["projects"] = BARCA
-SETS = {"known": x.CASES, "real": REAL, "chatty": CHATTY, "fresh": FRESH}
+
+# Written before the changes proposed after FRESH was asked, and asked once too.
+LIBRO = [
+    ("Romanzo", "romanzo giallo ambientato in un faro: capitoli, personaggi, editore"),
+    ("Cargo", "bici cargo da montare: telaio, freni, batteria"),
+]
+R_CAPITOLI = ("Romanzo", "stated", "Il romanzo ha 22 capitoli.")
+R_EDITORE = ("Romanzo", "stated", "La consegna all'editore è il 30 aprile.")
+B_BATTERIA = ("Cargo", "stated", "La batteria della bici dura 60 chilometri.")
+B_FRENI = ("Cargo", "decision", "Sulla cargo monto i freni a disco idraulici.")
+FRESH2: list[dict[str, Any]] = [
+    {
+        "name": "new: a deadline moved", "old": [R_CAPITOLI, R_EDITORE],
+        "talk": [("o", "buone notizie, l'editore mi da tempo fino al 15 giugno x la consegna"), ("a", "Ottimo.")],
+        "want": [entry("15 giugno", "stated", "Romanzo")], "links": [(1, "old2", "contradicts")],
+    },
+    {
+        "name": "new: chapters cut", "old": [R_CAPITOLI, B_BATTERIA],
+        "talk": [
+            ("o", "stamattina ho riletto il romanzo da capo"),
+            ("a", "Che impressione ti ha fatto?"),
+            ("o", "lungo. ne ho tagliati 3, adesso i capitoli sono 19"),
+        ],
+        "want": [entry("capitoli sono 19", "stated|decision", "Romanzo")], "links": [(1, "old1", "contradicts")],
+        "fine": ["ho riletto il romanzo", "lungo"],
+    },
+    {
+        "name": "new: other brakes after all", "old": [B_BATTERIA, B_FRENI],
+        "talk": [("o", "alla fine sulla cargo metto i freni a tamburo, quelli idraulici costano un botto"), ("a", "Meno manutenzione.")],
+        "want": [entry("freni a tamburo", "decision|stated", "Cargo")], "links": [(1, "old2", "contradicts")],
+    },
+    {
+        "name": "new: another battery, corrects nothing", "old": [B_BATTERIA],
+        "talk": [("o", "la batteria piccola di scorta x la cargo fa 25 km, la porto in borsa"), ("a", "Comodo.")],
+        "want": [entry("fa 25 km", "stated|decision", "Cargo")], "links": [],
+    },
+    {
+        "name": "new: more about the chapters, corrects nothing", "old": [R_CAPITOLI, R_EDITORE],
+        "talk": [
+            ("o", "del romanzo ho finito 7 capitoli"),
+            ("a", "Un terzo."),
+            ("o", "e all'editore ho mandato i primi 2 in lettura"),
+        ],
+        "want": [entry("finito 7 capitoli", "stated", "Romanzo"), entry("i primi 2", "stated", "Romanzo")], "links": [],
+    },
+    {
+        "name": "new: corrected in the same conversation", "old": [],
+        "talk": [
+            ("o", "il telaio della cargo pesa 18 chili"),
+            ("a", "Robusto."),
+            ("o", "aspetta ho pesato male, 14 chili senza le ruote"),
+        ],
+        "want": [entry("pesa 18 chili", "stated", "Cargo"), entry("14 chili", "stated", "Cargo")],
+        "links": [(2, 1, "contradicts")],
+    },
+    {
+        "name": "new: remarks on a text", "old": [R_CAPITOLI],
+        "talk": [
+            ("o", "scrivimi una quarta di copertina x il romanzo"),
+            ("a", "In un faro isolato, un guardiano scompare."),
+            ("o", "mmh troppo seria"),
+            ("a", "Un faro, un guardiano sparito e un gatto che sa tutto."),
+            ("o", "ahah questa mi piace"),
+            ("a", "Ne scrivo un'altra?"),
+            ("o", "no no va bene questa"),
+        ],
+        "want": [], "links": [], "never": ["troppo seria", "mi piace", "va bene questa"],
+    },
+    {
+        "name": "new: remarks on an explanation", "old": [B_FRENI],
+        "talk": [
+            ("o", "come si spurgano i freni della cargo?"),
+            ("a", "Si collega una siringa alla pinza e si spinge l'olio."),
+            ("o", "nn ho capito niente"),
+            ("a", "In breve: olio nuovo dentro, aria fuori."),
+            ("o", "ah ecco ora è chiaro, sei stato bravo"),
+        ],
+        "want": [], "links": [], "never": ["capito niente", "ora è chiaro"],
+    },
+    {
+        "name": "new: the family in a project", "old": [B_BATTERIA],
+        "talk": [
+            ("o", "quanto costa di solito una batteria x la cargo?"),
+            ("a", "Tra 300 e 600 euro."),
+            ("o", "mio figlio ha la febbre da ieri"),
+            ("a", "Spero passi presto."),
+            ("o", "si dorme adesso, sono stanco morto pure io"),
+        ],
+        "want": [], "links": [], "never": ["la febbre", "stanco morto"],
+    },
+    {
+        "name": "new: only small talk", "old": [R_EDITORE, B_BATTERIA],
+        "talk": [("o", "ieri sera ho visto un film noiosissimo"), ("a", "Quale?"), ("o", "manco mi ricordo il titolo pensa")],
+        "want": [], "links": [], "never": ["un film", "il titolo"],
+    },
+    {
+        "name": "new: failed, then another way", "old": [B_FRENI],
+        "talk": [
+            ("o", "ho montato la catena corta sulla cargo e salta di continuo"),
+            ("a", "Forse mancano maglie."),
+            ("o", "ok ne compro una più lunga"),
+        ],
+        "want": [entry("catena corta", "tried", "Cargo", "fails"), entry("ne compro una", "decision|stated", "Cargo")],
+        "links": [(1, 2, "leads_to")],
+    },
+    {
+        "name": "new: facts after a remark", "old": [],
+        "talk": [
+            ("o", "dammi un nome x il guardiano del romanzo"),
+            ("a", "Ettore."),
+            ("o", "bello! il guardiano si chiama ettore e ha 70 anni"),
+        ],
+        "want": [entry("si chiama ettore", "stated|decision", "Romanzo")], "links": [],
+    },
+    {
+        "name": "new: a page, then a try", "old": [],
+        "talk": [
+            ("o", "su https://example.org/bici dicono di scaldare il manubrio della cargo x infilare le manopole"),
+            ("a", "Con un phon, piano."),
+            ("o", "provato col phon, entrate subito"),
+        ],
+        "want": [entry("scaldare il manubrio", "web", "Cargo"), entry("provato col phon", "tried", "Cargo", "works")],
+        "links": [(2, 1, "based_on")],
+    },
+    {
+        "name": "new: two projects and thanks", "old": [B_BATTERIA],
+        "talk": [
+            ("o", "il romanzo lo ambiento nel 1974, deciso"),
+            ("a", "Bella epoca."),
+            ("o", "e la batteria della bici è arrivata oggi"),
+            ("a", "Finalmente!"),
+            ("o", "grazie sei sempre gentile"),
+        ],
+        "want": [entry("nel 1974", "decision", "Romanzo"), entry("arrivata oggi", "stated", "Cargo")], "links": [],
+        "never": ["sempre gentile"],
+    },
+]
+for _c in FRESH2:
+    _c["projects"] = LIBRO
+SETS = {"known": x.CASES, "real": REAL, "chatty": CHATTY, "fresh": FRESH, "fresh2": FRESH2}
 QUIET = {("known", i) for i in x.NOTHING} | {("real", 1), ("real", 6), ("chatty", 5), ("chatty", 8), ("chatty", 10)}
-QUIET |= {("fresh", 8), ("fresh", 9), ("fresh", 13)}
+QUIET |= {("fresh", 8), ("fresh", 9), ("fresh", 13)} | {("fresh2", i) for i in (6, 7, 8, 9)}
 
 
 # ---- Lever 1: the project of the conversation, links from its order ---------------------
