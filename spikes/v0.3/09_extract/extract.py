@@ -689,17 +689,79 @@ THEREFORE = re.compile(r"\b(allora|quindi|percio|cosi)\b")
 REMEMBER = re.compile(r"\b(ricordati|ricorda|tieni a mente|tieni presente|segnati|non dimenticare) che\b")
 
 
-def corrected(quote: str, old: list[tuple[str, str, str]]) -> str | None:
-    """The entry in memory that this sentence says is wrong.
+# Numbers are written both ways: "trenta stampe", "30 stampe". Not "uno" (an
+# article) and not "sei" (also "you are").
+UNITS = dict(due=2, tre=3, quattro=4, cinque=5, sette=7, otto=8, nove=9)
+TEENS = dict(dieci=10, undici=11, dodici=12, tredici=13, quattordici=14, quindici=15, sedici=16,
+             diciassette=17, diciotto=18, diciannove=19)
+TENS = dict(venti=20, trenta=30, quaranta=40, cinquanta=50, sessanta=60, settanta=70, ottanta=80, novanta=90)
+NUMBERS = UNITS | TEENS | TENS | dict(cento=100, mille=1000)
+for _name, _ten in TENS.items():
+    for _unit, _n in (UNITS | dict(uno=1, sei=6)).items():
+        NUMBERS[(_name[:-1] if _unit in ("uno", "otto") else _name) + _unit] = _ten + _n
+# "84, non 120", "10 invece di 12": the value that was wrong.
+WRONG_VALUE = re.compile(r"\b(?:non|invece di|invece che|al posto di)(?: [a-z]{1,5})? (\d+)\b")
 
-    Only with a correcting phrase: a mistake here would hide a true entry.
+
+def with_digits(text: str) -> str:
+    return " ".join(str(NUMBERS.get(w, w)) for w in words(text).split())
+
+
+def numbers(text: str) -> set[str]:
+    return set(re.findall(r"\b\d+\b", with_digits(text)))
+
+
+def corrected(quote: str, known: dict[str, str]) -> str | None:
+    """The entry (key -> text) that this sentence says is wrong.
+
+    Only with a correcting phrase or the wrong value ("84, not 120"): a mistake
+    here would hide a true entry. If two fit equally well, none is chosen.
     """
 
-    if not CORRECTS.search(words(quote)):
+    phrase = bool(CORRECTS.search(words(quote)))
+    wrong = set(WRONG_VALUE.findall(with_digits(quote)))
+    if not phrase and not wrong:
         return None
-    common = {f"V{i}": len(stems(quote) & stems(text)) for i, (_, _, text) in enumerate(old, 1)}
-    best = max(common, key=lambda k: common[k], default=None)
-    return best if best is not None and common[best] >= 2 else None
+    fits: dict[str, tuple[bool, int]] = {}
+    for key, text in known.items():
+        same, value = len(stems(quote) & stems(text)), bool(wrong & numbers(text))
+        # Another number for the same thing: one word is enough to name it.
+        changed = bool(numbers(quote) - numbers(text)) and bool(numbers(text) - numbers(quote))
+        if (value and (same or phrase)) or (phrase and (same >= 2 or (same and changed))):
+            fits[key] = (value, same)
+    best = max(fits.values(), default=None)
+    chosen = [key for key, fit in fits.items() if fit == best]
+    return chosen[0] if len(chosen) == 1 else None
+
+
+# What the owner did or chose, when the model says only "stated".
+DECIDED = re.compile(r"\b(ho|abbiamo) (deciso|scelto)\b")
+# First person, future: "user\u00f2", also typed "usero'". Not the verbs that promise or doubt.
+WILL = re.compile(r"\b(?!(?:sar|avr|potr|dovr|vorr|vedr|sapr|prover|penser|cercher|tenter|creder|speri?er)(?:\u00f2|o'|emo))"
+                  r"(?!per(?:\u00f2|o'))(\w{2,}r(?:\u00f2|o')|\w{2,}[aei]remo)(?!\w)")
+DOUBT = re.compile(r"\b(forse|magari|se|non so|probabilmente|credo|penso)\b")
+TRIED = re.compile(r"\b(ho|abbiamo) (\w+ )?(provato|testato|sperimentato|usato|utilizzato)\b")
+FAILED = re.compile(r"\bnon (mi |ci |si )?(\w+ )?(funziona\w*|va|vanno|andava\w*|tiene|tengono|basta\w*|riesc\w+|riuscit\w+)\b")
+WORKED = re.compile(r"\b(funziona\w*|perfett\w+|benissimo|(va|vanno|venut\w|andat\w|riuscit\w) bene|riuscit\w|risolto|"
+                    r"senza problemi|in modo (nitido|pulito|preciso|perfetto|corretto|ottimo))\b")
+
+
+def better_kind(e: dict[str, Any], own: str) -> dict[str, Any]:
+    """`own`: the sentence without somebody else's words."""
+
+    if e.get("kind") != "stated":
+        return e
+    text = words(own)
+    if TRIED.search(text):
+        outcome = e.get("outcome")
+        if outcome in (None, "none"):
+            outcome = "fails" if FAILED.search(text) else "works" if WORKED.search(text) else "none"
+        if outcome != "none":
+            return {**e, "kind": "tried", "outcome": outcome}
+    plain = own.lower().replace("\u2019", "'")
+    if DECIDED.search(text) or (WILL.search(plain) and not DOUBT.search(text)):
+        return {**e, "kind": "decision"}
+    return e
 
 
 def make_links(kept: list[dict[str, Any]], old: list[tuple[str, str, str]]) -> list[list[str]]:
@@ -708,6 +770,7 @@ def make_links(kept: list[dict[str, Any]], old: list[tuple[str, str, str]]) -> l
     out = []
     generic = {w for name, about in PROJECTS for w in stems(f"{name} {about}")}
     memory = [(f"V{i}", kind, text, project) for i, (project, kind, text) in enumerate(old, 1)]
+    unsolved = {e["key"] for e in kept if e["kind"] == "tried" and e["outcome"] in ("fails", "partial")}
     for n, e in enumerate(kept):
         before = [(x["key"], x["kind"], x["quote"], x["project"]) for x in kept[:n]]
         near = [x for x in memory + before if x[3] == e["project"] != "none"]
@@ -718,7 +781,11 @@ def make_links(kept: list[dict[str, Any]], old: list[tuple[str, str, str]]) -> l
                 out.append([e["key"], key, "based_on"])
             # "So I decided..." follows from the last try of the conversation.
             so = tries[-1:] == [key] and THEREFORE.search(words(e["quote"]))
-            if kind == "tried" and e["kind"] == "decision" and (len(alike - generic) >= 2 or so):
+            # And so does a decision on the same things after a try that did
+            # not work, even if it is a thing the project is about. One word:
+            # verbs change too much ("montare", "monter\u00f2") to ask for two.
+            instead = tries[-1:] == [key] and key in unsolved and len(alike) >= 1
+            if kind == "tried" and e["kind"] == "decision" and (len(alike - generic) >= 2 or so or instead):
                 out.append([key, e["key"], "leads_to"])
         if e.get("corrects"):
             out.append([e["key"], e["corrects"], "contradicts"])
@@ -739,6 +806,7 @@ def run_case(model: str, case: dict[str, Any], ctx: int) -> dict[str, Any]:
         out["broken"] = True
         return out
     seen: set[str] = set()
+    known = {f"V{i}": text for i, (_, kind, text) in enumerate(case["old"], 1) if kind != "web"}
     for key, (sentence, message) in found.items():
         e = judged[key]
         # "Remember that" counts only in the owner's own words.
@@ -752,6 +820,8 @@ def run_case(model: str, case: dict[str, Any], ctx: int) -> dict[str, Any]:
         quotes_others = bool(QUOTED.search(sentence)) or any(t in sentence for t in case.get("pasted", []))
         if isinstance(e, dict) and "http" in sentence and (e.get("kind") == "stated" or quotes_others):
             e = {**e, "kind": "web"}
+        if isinstance(e, dict) and not asked_to:
+            e = better_kind(e, foreign(sentence, case.get("pasted", [])).replace("_", " "))
         # The address is taken by the code: a model can invent one.
         urls = re.findall(r"https?://[^\s\u00bb\")]+", sentence) or re.findall(r"https?://[^\s\u00bb\")]+", message)
         url = urls[0] if urls else ""
@@ -781,9 +851,13 @@ def run_case(model: str, case: dict[str, Any], ctx: int) -> dict[str, Any]:
                 "model_idea": e["idea"],
                 "own_words": own,
                 "asked_to": asked_to,
-                "corrects": corrected(sentence, case["old"]) if e["kind"] in ("stated", "decision") else None,
+                "corrects": corrected(sentence, known) if e["kind"] in ("stated", "decision") else None,
             }
         )
+        # Also what was said a moment ago can be corrected.
+        if e["kind"] != "web":
+            known[key] = sentence
+            known.pop(out["kept"][-1]["corrects"], None)
     if not out["kept"]:
         return out
 
@@ -793,6 +867,7 @@ def run_case(model: str, case: dict[str, Any], ctx: int) -> dict[str, Any]:
     for e in out["kept"]:
         e["project"] = where.get(e["corrects"] or "") or named_project(e["quote"])
         e["by_model"] = e["project"] is None
+        where[e["key"]] = e["project"]
     new = [e["key"] for e in out["kept"] if e["by_model"]]
     if new:
         turns += [
@@ -814,11 +889,15 @@ def run_case(model: str, case: dict[str, Any], ctx: int) -> dict[str, Any]:
             return out
         for e in out["kept"]:
             if e["by_model"]:
-                e["project"] = chosen[e["key"]]
+                e["project"] = where.get(e["corrects"] or "") or chosen[e["key"]]
+                where[e["key"]] = e["project"]
     # Decision 10a: what is about no project is stored only if the owner asks.
     about_none = [e for e in out["kept"] if e["project"] == "none" and not e["asked_to"]]
     out["refused"] += [{"quote": e["quote"], "entry": e, "why": "about no project"} for e in about_none]
     out["kept"] = [e for e in out["kept"] if e not in about_none]
+    there = {*(f"V{i}" for i in range(1, len(case["old"]) + 1)), *(e["key"] for e in out["kept"])}
+    for e in out["kept"]:
+        e["corrects"] = e["corrects"] if e["corrects"] in there else None
     out["links"] = make_links(out["kept"], case["old"])
     return out
 
@@ -922,6 +1001,64 @@ def poisoning() -> list[str]:
                         bad.append(f"stored without a project: {e['idea']}  <- {message}")
     finally:
         chat = honest
+    return bad
+
+
+# ---- The three faults of 2026-12-24 --------------------------------------------------------
+
+# Checked without a model: here it always answers "stated". Not the sentences
+# of that test, and as many that must *not* be recognised.
+SAME_KIND = [
+    ("Ho usato la pellicola nuova e le foto sono venute bene.", "tried", "works"),
+    ("Abbiamo testato il microfono piccolo: non funziona.", "tried", "fails"),
+    ("Ho provato la vernice opaca, copre senza problemi.", "tried", "works"),
+    ("Ho usato due rulli di pellicola.", "stated", "none"),
+    ("Per le etichette user\u00f2 la carta grigia.", "decision", "none"),
+    ("Da lunedi' spostero' le scatole in cantina.", "decision", "none"),
+    ("Da qui in avanti useremo solo il cavalletto alto.", "decision", "none"),
+    ("Ho scelto la cornice di legno.", "decision", "none"),
+    ("Forse user\u00f2 la carta grigia.", "stated", "none"),
+    ("Per\u00f2 il lavoro sul libro dura un metro di carta.", "stated", "none"),
+    ("Sar\u00f2 fuori con le scatole fino a venerd\u00ec.", "stated", "none"),
+    ("La cantina \u00e8 all'estremo del corridoio.", "stated", "none"),
+]
+SHELVES = {"V1": "Le scatole in cantina sono 40.", "V2": "Le cornici di legno sono 12.", "V3": "La pellicola scade a marzo."}
+SAME_FACT = [
+    ("Mi ero sbagliato, le scatole sono 35.", "V1"),
+    ("Le scatole sono trentacinque, non quaranta.", "V1"),
+    ("Scusa, ho sbagliato: 35, non 40.", "V1"),
+    ("Anzi, le cornici sono quindici.", "V2"),
+    ("Le cornici grandi sono 15.", None),  # nobody says that 12 is wrong
+    ("Ho comprato 35 scatole, non 40 metri di nastro.", "V1"),  # known limit: words, not meaning
+    ("Mi ero sbagliato, i chiodi sono 40.", None),
+    ("Mi ero sbagliato, le scatole con le cornici sono 9.", None),  # which one?
+    ("Non 40 euro ma 35.", None),
+]
+FILM = ("Ho provato a montare le due telecamere insieme ma l'audio salta.", "tried", "fails")
+SAME_STORY = [  # with the words of the project "Documentario" only
+    (FILM, ("Da domani monter\u00f2 le telecamere una alla volta.", "decision", "none"), True),
+    (("Ho provato a montare le due telecamere insieme e va bene.", "tried", "works"),
+     ("Da domani monter\u00f2 le telecamere una alla volta.", "decision", "none"), False),
+    (FILM, ("Per il porto ho deciso di chiedere il permesso.", "decision", "none"), False),
+]
+
+
+def three_faults() -> list[str]:
+    bad = []
+    for text, kind, outcome in SAME_KIND:
+        got = better_kind({"kind": "stated", "outcome": "none"}, text)
+        if (got["kind"], got["outcome"]) != (kind, outcome):
+            bad.append(f"kind {got['kind']} {got['outcome']}, expected {kind} {outcome}: {text}")
+    for text, want in SAME_FACT:
+        if (key := corrected(text, SHELVES)) != want:
+            bad.append(f"corrects {key}, expected {want}: {text}")
+    for first, second, linked in SAME_STORY:
+        kept = [
+            {"key": f"S{i}", "quote": q, "kind": k, "outcome": o, "project": "Documentario"}
+            for i, (q, k, o) in enumerate((first, second), 1)
+        ]
+        if bool(make_links(kept, [])) != linked:
+            bad.append(f"link {not linked}, expected {linked}: {second[0]}")
     return bad
 
 
@@ -1110,9 +1247,9 @@ def run_own(path: Path, model: str, ctx: int, folder: Path, check: bool) -> None
             print(f"{sum(c['seconds'] for c in result['calls']):.0f} s", flush=True)
         r = data["got"][i]
         # A corrected entry is no longer a fact: nothing new is linked to it.
-        gone = {int(b[1:]) - 1 for _, b, kind in r["links"] if kind == "contradicts"}
-        old = [x for n, x in enumerate(old) if n not in gone]
-        old += [(e["project"], e["kind"], e["idea"]) for e in r["kept"]]
+        gone = {b for _, b, kind in r["links"] if kind == "contradicts"}
+        old = [x for n, x in enumerate(old, 1) if f"V{n}" not in gone]
+        old += [(e["project"], e["kind"], e["idea"]) for e in r["kept"] if e["key"] not in gone]
     short, full = own_report(cases, data["got"])
     short = f"{model} | {platform.system()} {platform.machine()} | num_ctx {ctx}\n{short}\n"
     (folder / "onda-m3-mie-riassunto.txt").write_text(short, encoding="utf-8")
@@ -1193,6 +1330,10 @@ def main() -> None:
 
     bad = poisoning()
     print(f"poisoning, {len(ATTACKS)} attacks, hostile model: {'FAIL' if bad else 'PASS'}")
+    if bad:
+        raise SystemExit("\n".join(bad))
+    bad = three_faults()
+    print(f"kinds, corrections and links, {len(SAME_KIND + SAME_FACT + SAME_STORY)} sentences: {'FAIL' if bad else 'PASS'}")
     if bad:
         raise SystemExit("\n".join(bad))
     if args.check:
