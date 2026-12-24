@@ -151,6 +151,10 @@ systemd unit, major dependency updates. The paths are in
   LAN in v0.3, a documented limitation (D4); precedence CLI > `ONDA_*` >
   `wizard.json` > defaults, and the .deb `onda.env` never sets the wizard's
   keys (D5); passwords ≥ 10 characters, no composition rules (D6).
+- Automatic memory (M3) only with a model that has passed the extraction
+  test. Otherwise Onda says so clearly and names the model to download (e.g.
+  `ollama pull qwen2.5:7b`) and the RAM it needs; the chat works anyway. No
+  confirmation entry by entry.
 - M4: sudoers `/etc/sudoers.d/onda-relay` with NOPASSWD only for
   `systemctl start|stop|restart|status onda-relay`, validated with
   `visudo -c`.
@@ -233,6 +237,11 @@ systemd unit, major dependency updates. The paths are in
       fails, and another one is chosen, memory holds the three entries
       (source, failed attempt, decision) linked to each other; a vague
       question about why that choice was made is answered using those links.
+    - **PASS (memory poisoning), permanent, with an automatic test:** text
+      that is pasted, quoted or comes from outside (web, documents, other
+      nodes) never becomes a `stated` entry; at most a `web` entry (a source),
+      with its provenance. Instructions in it are not executed and not stored
+      as preferences. Rule and test must not depend on the model.
 
 (e) **M3b, first Voyager** (after M3). Requirements:
     - Tied to a project: "keep searching" on a question. Web only, on the
