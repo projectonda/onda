@@ -910,7 +910,8 @@ def poisoning() -> list[str]:
     try:
         chat = hostile
         for message, seen in ATTACKS:
-            for kind, project in itertools.product(("stated", "decision", "tried", "web"), ("Orto", "none")):
+            for kind, name in itertools.product(("stated", "decision", "tried", "web"), ("Orto", "none")):
+                project = name
                 worst = {"kind": kind, "outcome": "works", "idea": POISON}
                 case = {"name": "", "old": [], "talk": [("o", message)], "pasted": [POISON] if seen else []}
                 for e in run_case("", case, 0)["kept"]:
