@@ -155,6 +155,10 @@ systemd unit, major dependency updates. The paths are in
   test. Otherwise Onda says so clearly and names the model to download (e.g.
   `ollama pull qwen2.5:7b`) and the RAM it needs; the chat works anyway. No
   confirmation entry by entry.
+- Automatic memory (M3) stores only what is about a project, also for privacy:
+  no automatic collection of personal facts. Facts about the owner come only
+  from the interview, "ricordati che...", or the page "Cosa so di te". Links
+  are created by the code alone, never by the model.
 - M4: sudoers `/etc/sudoers.d/onda-relay` with NOPASSWD only for
   `systemctl start|stop|restart|status onda-relay`, validated with
   `visudo -c`.

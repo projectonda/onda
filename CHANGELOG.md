@@ -6,6 +6,14 @@ entry that talks about removing existing behavior should be very rare.
 
 ## [Unreleased]
 
+### Added
+
+* **M3, store for projects, entries, links and conversations**
+  (`src/onda/projects.py`, `docs/v0.3-m3.md`): new tables in `memory.sqlite`
+  (`user_version` 2), readable by older versions. Not used by the node yet: no
+  file changes until the pages arrive. Deleted text is overwritten in the file
+  and cannot be extracted again from older messages.
+
 ### Changed
 
 * **Version is now `0.3.0.dev1`**, for the second pre-release.
