@@ -19,6 +19,8 @@
     interviewOpen: false, // some interview questions have no answer yet
     completed: false, // the wizard was finished: the engine page can go back
     chatAbort: null, // AbortController of the answer being streamed
+    chatSaved: false, // conversations are kept on disk (chat with memory)
+    conversation: null, // id of the one on the page
     project: null, // id of the project on the page
     setupWatch: null, // timer: was the setup completed on the phone?
   };
@@ -559,6 +561,7 @@
     const memory = (await api("GET", "/api/memory/projects")).ok;
     $("#open-projects").hidden = !memory;
     $("#open-about").hidden = !memory;
+    $("#open-history").hidden = !state.chatSaved;
   }
 
   // ---- Projects and "Cosa so di te" -----------------------------------------------------
@@ -718,6 +721,47 @@
     return box;
   }
 
+  async function showHistory() {
+    const r = await api("GET", "/api/chat/history");
+    if (!r.ok) return showError(r.data);
+    drawHistory(r.data.conversations);
+    show("history");
+  }
+
+  function drawHistory(list) {
+    $("#history-empty").hidden = list.length > 0;
+    $("#history-delete-all").hidden = list.length === 0;
+    $("#history-delete-all").dataset.entries = list.reduce((n, c) => n + c.entries, 0);
+    $("#history-list").replaceChildren(
+      ...list.map((c) => {
+        const card = el("article", undefined, "server entry");
+        card.append(el("small", [day(c.last_at), c.project].filter(Boolean).join(" · ")), el("p", c.title));
+        const actions = el("div", undefined, "actions");
+        actions.append(
+          button("memory.open", "", (b) =>
+            busy(b, async () => {
+              const r = await api("POST", "/api/chat/open", { id: c.id });
+              return r.ok ? showHome() : showError(r.data);
+            })
+          ),
+          button("memory.delete", "danger", (b) => deleteChats(b, "delete", { id: c.id }, c.entries))
+        );
+        card.append(actions);
+        return card;
+      })
+    );
+  }
+
+  // Entries noted from a conversation stay, unless the owner wants them gone too.
+  function deleteChats(b, path, body, entries) {
+    if (!window.confirm(t(path === "delete" ? "history.confirm" : "history.confirm_all"))) return;
+    const with_entries = entries > 0 && window.confirm(t("history.confirm_entries", { n: entries }));
+    busy(b, async () => {
+      const r = await api("POST", "/api/chat/" + path, { ...body, with_entries });
+      return r.ok ? drawHistory(r.data.conversations) : showError(r.data);
+    });
+  }
+
   async function showProjects() {
     const r = await api("GET", "/api/memory/projects");
     if (!r.ok) return showError(r.data);
@@ -873,11 +917,44 @@
     $("#home-title").hidden = available;
     if (!available) return;
     $("#chat-log").replaceChildren();
-    for (const m of r.data.messages) chatBubble(m.role, m.content);
+    r.data.messages.forEach((m, i) => {
+      chatBubble(m.role, m.content);
+      if (r.data.forgotten === i + 1) $("#chat-log").append(el("small", t("chat.forgotten")));
+    });
+    state.chatSaved = !!r.data.saved;
+    state.conversation = r.data.conversation_id || null;
+    $("#chat-empty").textContent = t(state.chatSaved ? "chat.empty_saved" : "chat.empty");
+    projectPicker(r.data.projects || [], r.data.project);
     $("#chat-empty").hidden = r.data.messages.length > 0;
     if (r.data.messages.length > 0) $("#interview-invite").hidden = true;
     chatStatus("");
     if (r.data.messages.length > 0) scrollDown();
+  }
+
+  // Which project the next questions are about: Onda decides, or the owner.
+  function projectPicker(projects, chosen) {
+    const options = [["auto", t("chat.project_auto")], ...projects.map((p) => [String(p.id), p.name])];
+    options.push(["", t("chat.project_none")]);
+    $("#chat-project").replaceChildren(
+      ...options.map(([value, name]) => {
+        const o = el("option", name);
+        o.value = value;
+        return o;
+      })
+    );
+    $("#chat-project").value = chosen === null ? "" : String(chosen);
+    $("#chat-project-box").hidden = projects.length === 0;
+  }
+
+  function pickProject(pick) {
+    const value = pick.value === "auto" ? "auto" : pick.value === "" ? null : Number(pick.value);
+    return busy(pick, async () => {
+      const r = await api("POST", "/api/chat/project", { project: value });
+      if (!r.ok) {
+        showError(r.data);
+        return loadChat();
+      }
+    });
   }
 
   async function newChat(button) {
@@ -904,6 +981,7 @@
     scrollDown();
     let failed = null;
     let done = null;
+    let moved = false;
     try {
       const resp = await fetch("/api/chat", {
         method: "POST",
@@ -936,7 +1014,16 @@
             buf = buf.slice(cut + 1);
             if (!line) continue;
             const ev = JSON.parse(line);
-            if (ev.type === "delta") {
+            if (ev.type === "start") {
+              // Above the answer: the project whose entries Onda is reading.
+              if (ev.projects.length > 0) {
+                answer.parentNode.firstChild.textContent =
+                  t("chat.onda") + " · " + t("chat.about", { project: ev.projects.join(" / ") });
+              }
+              // Another conversation than the one on the page: it began after a
+              // pause, or on another device.
+              moved = ev.conversation_id !== state.conversation;
+            } else if (ev.type === "delta") {
               const follow = nearBottom();
               answer.textContent += ev.text;
               chatStatus("");
@@ -957,6 +1044,8 @@
       chatStreaming(false);
     }
     if (done) {
+      if (moved) await loadChat();
+      if (state.conversation === null && state.chatSaved) state.conversation = done.conversation_id;
       const first = done.first_token_seconds === null ? "-" : done.first_token_seconds;
       const follow = nearBottom();
       chatStatus(done.truncated ? t("chat.truncated") : t("chat.stats", { seconds: done.seconds, first }));
@@ -995,6 +1084,7 @@
       if (state.screen === "home") showHome();
       if (state.screen === "setup") showSetup();
       if (state.screen === "phone") showPhone();
+      if (state.screen === "history") showHistory();
       if (state.screen === "projects") showProjects();
       if (state.screen === "project") showProject(state.project);
       if (state.screen === "about") showAbout();
@@ -1057,6 +1147,11 @@
     // From one page to another: start at the top, without an old error.
     const go = (fn) => (ev) => busy(ev.target, fn).then(() => window.scrollTo(0, 0));
     for (const b of $$("[data-home]")) b.addEventListener("click", () => busy(b, showHome));
+    on("#open-history", "click", go(showHistory));
+    on("#history-delete-all", "click", (ev) =>
+      deleteChats(ev.target, "delete-all", {}, Number(ev.target.dataset.entries))
+    );
+    on("#chat-project", "change", (ev) => pickProject(ev.target));
     on("#open-projects", "click", go(showProjects));
     on("#open-about", "click", go(showAbout));
     on("#project-back", "click", go(showProjects));

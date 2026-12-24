@@ -203,6 +203,7 @@ class MemoryService:
         if question_id not in {q.id for q in QUESTIONS}:
             raise MemoryPageError(404, "not_there")
         self.interview.store.delete_answer(question_id)
+        self.store.forget_context()  # it was in the prompt of every conversation
         return {"ok": True}
 
 

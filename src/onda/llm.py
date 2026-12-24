@@ -190,6 +190,18 @@ class OllamaBackend(LLMBackend):
         self._transport = transport
         self._resolve = resolve
 
+    def _options(self, max_tokens: int) -> dict[str, int]:
+        """v0.3: with the web UI, the same context size in every request.
+
+        Two different sizes would make Ollama load the model again each time.
+        Without the web UI the request stays that of v0.2.
+        """
+
+        options = {"num_predict": max_tokens}
+        if self._settings.web_enabled:
+            options["num_ctx"] = self._settings.ollama_num_ctx
+        return options
+
     async def complete(self, *, system: str, user: str, max_tokens: int) -> str:
         if self._settings.enforce_local_llm:
             await _guard(
@@ -207,7 +219,7 @@ class OllamaBackend(LLMBackend):
                 {"role": "user", "content": user},
             ],
             "stream": False,
-            "options": {"num_predict": max_tokens},
+            "options": self._options(max_tokens),
         }
         timeout = self._settings.llm_timeout_s
         async with httpx.AsyncClient(timeout=timeout, transport=self._transport) as client:
@@ -231,7 +243,7 @@ class OllamaBackend(LLMBackend):
             "model": self._settings.ollama_model,
             "messages": [{"role": "system", "content": system}, *messages],
             "stream": True,
-            "options": {"num_predict": max_tokens},
+            "options": self._options(max_tokens),
         }
         # Ollama streams one JSON object per line; the last has "done": true.
         async with httpx.AsyncClient(

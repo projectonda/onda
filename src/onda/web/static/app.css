@@ -78,6 +78,8 @@ small, .muted { color: var(--muted); }
 .server { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
 .server h2 { font-size: 1rem; margin: 0 0 4px; }
 .server button { margin-top: 8px; }
+label.inline { flex-direction: row; align-items: center; gap: 8px; font-weight: 400; }
+label.inline select { width: auto; min-width: 0; flex: 1; padding: 6px 8px; }
 .danger { color: var(--err); }
 .entry .actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .entry p { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }

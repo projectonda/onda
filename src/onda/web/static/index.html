@@ -178,10 +178,17 @@
       </div>
     </section>
 
+    <section data-screen="history" hidden>
+      <button type="button" class="link" data-home data-i18n="llm.back_home"></button>
+      <h1 data-i18n="history.title"></h1>
+      <p id="history-empty" class="muted" data-i18n="history.empty" hidden></p>
+      <div id="history-list" class="stack"></div>
+      <button type="button" id="history-delete-all" class="danger" data-i18n="history.delete_all" hidden></button>
+    </section>
+
     <section data-screen="projects" hidden>
       <button type="button" class="link" data-home data-i18n="llm.back_home"></button>
       <h1 data-i18n="memory.projects"></h1>
-      <p class="note" data-i18n="memory.not_in_chat"></p>
       <p id="projects-empty" class="muted" data-i18n="memory.no_projects" hidden></p>
       <div id="projects-list" class="stack"></div>
       <details id="project-new">
@@ -230,7 +237,6 @@
     <section data-screen="about" hidden>
       <button type="button" class="link" data-home data-i18n="llm.back_home"></button>
       <h1 data-i18n="memory.about"></h1>
-      <p class="note" data-i18n="memory.not_in_chat"></p>
       <h2 data-i18n="memory.answers"></h2>
       <div id="about-answers" class="stack"></div>
       <h2 data-i18n="memory.facts"></h2>
@@ -251,6 +257,7 @@
           <summary data-i18n="home.menu"></summary>
           <div class="menu-body">
             <button type="button" id="chat-new" data-i18n="chat.new" hidden></button>
+            <button type="button" id="open-history" data-i18n="history.title" hidden></button>
             <button type="button" id="open-projects" data-i18n="memory.projects" hidden></button>
             <button type="button" id="open-about" data-i18n="memory.about" hidden></button>
             <button type="button" id="change-engine"></button>
@@ -273,6 +280,9 @@
         <div id="chat-log" class="chat-log" aria-live="polite"></div>
         <p id="chat-status" class="muted" hidden></p>
         <form id="chat-form" class="stack">
+          <label id="chat-project-box" class="inline" hidden><span data-i18n="chat.project"></span>
+            <select id="chat-project"></select>
+          </label>
           <label><span data-i18n="chat.label"></span>
             <textarea id="chat-input" name="message" rows="2" maxlength="8000" required></textarea>
           </label>

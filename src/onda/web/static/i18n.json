@@ -125,7 +125,6 @@
     "phone.setup_done": "La password è stata creata da un altro dispositivo. Entra con quella anche qui.",
     "memory.projects": "I tuoi progetti",
     "memory.about": "Cosa so di te",
-    "memory.not_in_chat": "Qui scrivi e correggi quello che riguarda te e i tuoi progetti. La conversazione non legge ancora queste pagine.",
     "memory.no_projects": "Non hai ancora progetti. Creane uno qui sotto.",
     "memory.new_project": "Nuovo progetto",
     "memory.name": "Nome",
@@ -183,7 +182,20 @@
     "err.project_exists": "Hai già un progetto con questo nome.",
     "err.entry_text": "Scrivi un testo, massimo 500 caratteri.",
     "err.entry_refused": "Voce non valida.",
-    "err.memory_unavailable": "Progetti e memoria sono disattivati su questo nodo."
+    "err.memory_unavailable": "Progetti e memoria sono disattivati su questo nodo.",
+    "chat.empty_saved": "Fai la prima domanda. La conversazione resta su questa macchina: la ritrovi tra le tue conversazioni.",
+    "chat.project": "Progetto",
+    "chat.project_auto": "lo capisce Onda",
+    "chat.project_none": "nessuno",
+    "chat.about": "progetto: {project}",
+    "chat.forgotten": "Hai eliminato qualcosa di cui si parlava: Onda non tiene più conto dei messaggi fin qui.",
+    "history.title": "Le tue conversazioni",
+    "history.empty": "Non c'è ancora nessuna conversazione.",
+    "history.delete_all": "Elimina tutte le conversazioni",
+    "history.confirm": "Eliminare questa conversazione? Non si può annullare.",
+    "history.confirm_all": "Eliminare tutte le conversazioni? Non si può annullare.",
+    "history.confirm_entries": "Da qui sono nate {n} voci nella memoria. OK: elimina anche quelle. Annulla: tienile.",
+    "err.not_saved": "Onda ha risposto, ma non è riuscita a salvare la conversazione. Controlla che ci sia spazio sul disco."
   },
   "en": {
     "app.title": "Onda",
@@ -311,7 +323,6 @@
     "phone.setup_done": "The password was created on another device. Log in with it here too.",
     "memory.projects": "Your projects",
     "memory.about": "What I know about you",
-    "memory.not_in_chat": "Here you write and correct what is about you and your projects. The conversation does not read these pages yet.",
     "memory.no_projects": "No projects yet. Create one below.",
     "memory.new_project": "New project",
     "memory.name": "Name",
@@ -369,6 +380,19 @@
     "err.project_exists": "You already have a project with this name.",
     "err.entry_text": "Write a text, at most 500 characters.",
     "err.entry_refused": "Invalid entry.",
-    "err.memory_unavailable": "Projects and memory are off on this node."
+    "err.memory_unavailable": "Projects and memory are off on this node.",
+    "chat.empty_saved": "Ask your first question. The conversation stays on this machine: you will find it among your conversations.",
+    "chat.project": "Project",
+    "chat.project_auto": "Onda works it out",
+    "chat.project_none": "none",
+    "chat.about": "project: {project}",
+    "chat.forgotten": "You deleted something that was discussed: Onda no longer takes into account the messages up to here.",
+    "history.title": "Your conversations",
+    "history.empty": "There are no conversations yet.",
+    "history.delete_all": "Delete all conversations",
+    "history.confirm": "Delete this conversation? This cannot be undone.",
+    "history.confirm_all": "Delete all conversations? This cannot be undone.",
+    "history.confirm_entries": "{n} entries in memory came from here. OK: delete them too. Cancel: keep them.",
+    "err.not_saved": "Onda answered, but could not save the conversation. Check that there is space on the disk."
   }
 }

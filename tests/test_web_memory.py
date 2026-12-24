@@ -214,7 +214,7 @@ def test_node_builds_the_pages_only_with_the_web_ui(tmp_path: Path) -> None:
         node = Node(s)
         assert (node.web is not None and node.web.memory is not None) is (web and on)
         # A node without the pages keeps the older file as it is.
-        assert node.memory.schema_version() == (2 if web and on else 1)
+        assert node.memory.schema_version() == (3 if web and on else 1)
         if node.web is not None:
             node.web.close()
 
