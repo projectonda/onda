@@ -492,12 +492,14 @@ def main() -> None:
     p.add_argument("--recorded", type=Path)
     p.add_argument("--report", type=Path, nargs="+")
     p.add_argument("--model")
-    p.add_argument("--levers", type=int, default=2)
+    p.add_argument("--levers", type=int, choices=(0, 1, 2))
     p.add_argument("--person", action="store_true")
     p.add_argument("--sets", nargs="+", default=["real", "chatty", "known"])
     p.add_argument("--out", type=Path)
     a = p.parse_args()
     if a.recorded:
+        if a.levers is not None or a.person:
+            p.error("--recorded always shows levers 0 and 1: the recorded answers have no others")
         for n in (0, 1):
             print(table(f"recorded on the Mac, lever {n}", recorded(a.recorded, n)))
         return
@@ -505,7 +507,12 @@ def main() -> None:
         for f in a.report:
             print(table(f.stem, json.loads(f.read_text(encoding="utf-8"))))
         return
+    if not a.model or a.levers is None or not a.out:
+        p.error("--model, --levers and --out are needed")
     done: dict[str, Any] = json.loads(a.out.read_text(encoding="utf-8")) if a.out.exists() else {}
+    settings = [a.model, a.levers, a.person]
+    if any(r.get("settings") != settings for r in done.values()):
+        p.error(f"{a.out} was measured with other settings: use another file")
     real_chat = x.chat
 
     def ask(system: str, turns: list[str], schema: Any, limit: int) -> str:
@@ -521,7 +528,7 @@ def main() -> None:
     for name in a.sets:
         for i, case in enumerate(SETS[name]):
             if f"{name}:{i}" not in done:
-                done[f"{name}:{i}"] = run(case, a.levers, ask, a.person)
+                done[f"{name}:{i}"] = {**run(case, a.levers, ask, a.person), "settings": settings}
                 a.out.write_text(json.dumps(done, ensure_ascii=False, indent=1), encoding="utf-8")
     print(table(a.out.stem, done))
 
