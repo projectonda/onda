@@ -3,7 +3,7 @@
 Design record: docs/v0.3-m3.md, sections 3.1 and 3.5. Nothing here reaches the
 prompt that answers other nodes: that one reads only `fragments` (memory.py).
 
-Same file as memory.py (`memory.sqlite`), new tables only, `user_version` 2.
+Same file as memory.py (`memory.sqlite`), new tables only (`SCHEMA_VERSION`).
 Alternative considered: a file of its own. Trade-off: a separate file could be
 erased alone, but the owner sees notes and entries as one memory, and one file
 is one thing to back up.
@@ -15,12 +15,13 @@ trio event loop (#40).
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import sqlite3
 import threading
 import unicodedata
-from collections.abc import Collection, Iterator
+from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -29,7 +30,7 @@ from typing import Any
 
 from .memory import SOURCE_SELF, Fragment, MemoryStore, validate_source
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 MAX_CONTENT = 500  # one idea, not a document
 MAX_DESCRIPTION = 500  # it goes into the prompt
 MAX_MESSAGE = 64000  # as MAX_ANSWER_CHARS in web/chat.py, the longest text it lets through
@@ -130,6 +131,11 @@ _MIGRATE_2_TO_3 = (
     )""",
     "CREATE INDEX idx_uses_conversation ON uses(conversation_id)",
 )
+
+
+# Which parts of a message arrived with a paste: [[start, end], ...], written by
+# the page. Somebody else's words never become a fact of the owner (3.7).
+_MIGRATE_3_TO_4 = ("ALTER TABLE messages ADD COLUMN pasted TEXT",)
 
 
 class ForgottenError(ValueError):
@@ -260,7 +266,7 @@ class ProjectStore:
         self._conn.execute("PRAGMA secure_delete = ON")
         with self.transaction():
             # Read inside the write lock: another process may be migrating too.
-            for version, statements in ((2, _MIGRATE_1_TO_2), (3, _MIGRATE_2_TO_3)):
+            for version, statements in ((2, _MIGRATE_1_TO_2), (3, _MIGRATE_2_TO_3), (4, _MIGRATE_3_TO_4)):
                 if self.schema_version() < version:
                     for statement in statements:
                         self._conn.execute(statement)
@@ -591,11 +597,13 @@ class ProjectStore:
         *,
         project_id: int | None = None,
         used: Collection[int] = (),
+        pasted: Sequence[tuple[int, int]] = (),
     ) -> int:
         """A question with its answer; returns the conversation (new if None).
 
         `used`: the entries the assistant had in front of it. If one was
         deleted while it was answering, this answer is out of the next prompts.
+        `pasted`: the parts of the question (start, end) that were not typed.
         """
 
         with self.transaction():
@@ -603,7 +611,9 @@ class ProjectStore:
                 title = " ".join(question.split())
                 title = title if len(title) <= 60 else title[:59] + "…"
                 conversation_id = self.start_conversation(title).id
-            self.add_message(conversation_id, "user", question)
+            asked = self.add_message(conversation_id, "user", question).id
+            if pasted:
+                self._run("UPDATE messages SET pasted = ? WHERE id = ?", json.dumps(pasted), asked)
             last = self.add_message(conversation_id, "assistant", answer).id
             here = {r["id"] for r in self._all("SELECT id FROM entries")}
             for entry_id in here.intersection(used):
@@ -618,6 +628,15 @@ class ProjectStore:
             if any(p.id == project_id for p in self.projects()):
                 self.set_conversation_project(conversation_id, project_id)
             return conversation_id
+
+    def message(self, message_id: int) -> Message:
+        return Message(**dict(self._one(f"SELECT {_MESSAGE} FROM messages WHERE id = ?", message_id)))
+
+    def pasted(self, message_id: int) -> list[tuple[int, int]]:
+        """The parts of a message that were not typed by the owner."""
+
+        row = self._one("SELECT pasted FROM messages WHERE id = ?", message_id)
+        return [(a, b) for a, b in json.loads(row["pasted"] or "[]")]
 
     def forget_context(self) -> None:
         """Every conversation goes on without its past: something that is in

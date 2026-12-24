@@ -40,6 +40,7 @@ Chat with memory (v0.3, M3; 503 when ONDA_WEB_MEMORY_ENABLED is off):
   POST /api/chat/open           {id}: take one up again
   POST /api/chat/delete         {id, with_entries}
   POST /api/chat/delete-all     {with_entries}
+  POST /api/chat/remember       {id}: this message of the owner is an entry
   POST /api/chat/project        {project}: an id, null (none) or "auto"
 
 Projects and memory (v0.3, M3; logged in, only when the node passes a
@@ -512,7 +513,7 @@ def build_app(ctx: WebContext, *, allowed_hosts: frozenset[str] = frozenset()) -
 
     async def chat_send(c: ChatService, r: Request) -> Response:
         data = await _read_json(r, CHAT_MAX_BODY_BYTES)
-        turn = c.begin(data.get("message"), data.get("lang"))
+        turn = c.begin(data.get("message"), data.get("lang"), data.get("pasted"))
 
         async def lines() -> AsyncIterator[bytes]:
             async for event in turn.run():
@@ -605,6 +606,7 @@ def build_app(ctx: WebContext, *, allowed_hosts: frozenset[str] = frozenset()) -
         saved_chat_route("/open", "POST", lambda c, d: c.open(d.get("id"))),
         saved_chat_route("/delete", "POST", lambda c, d: c.delete(d.get("id"), d.get("with_entries"))),
         saved_chat_route("/delete-all", "POST", lambda c, d: c.delete_all(d.get("with_entries"))),
+        saved_chat_route("/remember", "POST", lambda c, d: c.remember(d.get("id"))),
         saved_chat_route("/project", "POST", lambda c, d: c.pin(d.get("project"))),
         memory_route("/projects", "GET", lambda m, _p, _d: m.projects()),
         memory_route("/projects", "POST", lambda m, _p, d: m.add_project(d)),

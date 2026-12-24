@@ -34,7 +34,7 @@ def test_v02_file_is_migrated_and_still_opens_with_older_code(tmp_path: Path) ->
     db = tmp_path / "memory.sqlite"
     _make_v02_db(db, V02_ROWS)
     s = ProjectStore(db)
-    assert s.schema_version() == 3
+    assert s.schema_version() == 4
     s.add_project("Orto")
     s.close()
     assert db.stat().st_mode & 0o777 == 0o600
@@ -42,7 +42,7 @@ def test_v02_file_is_migrated_and_still_opens_with_older_code(tmp_path: Path) ->
     old = MemoryStore(db)  # v0.3 M2 code
     old.remember("still works")
     assert [f.content for f in old.all_fragments()] == ["I like trains", "Rome is home", "still works"]
-    assert old.schema_version() == 3
+    assert old.schema_version() == 4
     old.close()
     conn = sqlite3.connect(db)  # v0.2 code
     conn.execute(V02_INSERT, ("by v0.2", "", "2026-12-24T10:00:00+00:00"))
@@ -302,6 +302,7 @@ def test_a_file_of_version_2_gets_only_what_is_missing(tmp_path: Path, monkeypat
     db = tmp_path / "memory.sqlite"
     with monkeypatch.context() as m:
         m.setattr("onda.projects._MIGRATE_2_TO_3", ("PRAGMA user_version = 2",))
+        m.setattr("onda.projects._MIGRATE_3_TO_4", ("PRAGMA user_version = 2",))
         s = ProjectStore(db)
         s.add_project("Orto")
         s.close()
@@ -309,6 +310,6 @@ def test_a_file_of_version_2_gets_only_what_is_missing(tmp_path: Path, monkeypat
     conn.execute("PRAGMA user_version = 2")
     conn.close()
     s = ProjectStore(db)
-    assert s.schema_version() == 3 and [p.name for p in s.projects()] == ["Orto"]
+    assert s.schema_version() == 4 and [p.name for p in s.projects()] == ["Orto"]
     assert s.add_turn(None, "ciao", "ciao", used=[]) == 1
     s.close()
