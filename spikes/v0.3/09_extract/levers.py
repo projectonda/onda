@@ -16,7 +16,8 @@
 --corrects adds a short request for each pair of an entry and an earlier one of the
 same project that share a word: does the second replace the first?
 --both-ways asks it in both orders, and wants the same answer.
---remarks adds a third answer to --person: a remark on the assistant's answer.
+--remarks adds a short request for each sentence after an answer of the assistant:
+is it a remark on that answer? (As a third choice of --person it was never chosen.)
 
 --person adds a second, short question to 1 and 2: is a sentence that names no
 project about the project of the conversation, or about the person? Without it
@@ -599,17 +600,12 @@ SECONDA RICHIESTA: per ogni frase, di che cosa parla?
 - "progetto": un lavoro, un oggetto, una misura, una prova o una scelta del progetto indicato
 - "persona": salute, umore, famiglia, giornata, tempo che fa, saluti, o qualcosa che non c'entra
 FRASI"""
-# --remarks: "nice but too short" is about the answer just read, not the project.
-REMARKS = PERSON.replace("\nFRASI", """
-- "risposta": un giudizio o un ringraziamento per quello che ha appena scritto l'ASSISTENTE \
-("carino", "troppo lungo", "ok così", "non ho capito")
-FRASI""")
 
 
 # ---- One conversation ------------------------------------------------------------------------
 
 
-def run(case: dict[str, Any], levers: int, ask: Any, person: bool = False, remarks: bool = False) -> dict[str, Any]:
+def run(case: dict[str, Any], levers: int, ask: Any, person: bool = False) -> dict[str, Any]:
     """`ask(turns, schema, limit)` -> the text of the model."""
 
     x.PROJECTS = case.get("projects") or [
@@ -634,9 +630,9 @@ def run(case: dict[str, Any], levers: int, ask: Any, person: bool = False, remar
         keys = schema["required"]
         lines = [line for line in turns[2].splitlines() if re.match(r"\[S\d+\] ", line)]
         where = {k: likely[line.split("] ", 1)[1]] for k, line in zip(keys, lines, strict=True)}
-        question = "\n".join([REMARKS if remarks else PERSON, *(f"{line} (progetto {where[k]})" for k, line in zip(keys, lines, strict=True))])
+        question = "\n".join([PERSON, *(f"{line} (progetto {where[k]})" for k, line in zip(keys, lines, strict=True))])
         fields = {"type": "object", "required": keys,
-                  "properties": {k: {"type": "string", "enum": ["progetto", "persona", *(["risposta"] if remarks else [])]} for k in keys}}
+                  "properties": {k: {"type": "string", "enum": ["progetto", "persona"]} for k in keys}}
         text = ask(system, [*turns[:2], question], fields, 200)
         calls.append(text)
         said = json.loads(text)
@@ -698,6 +694,39 @@ PAIRS = {
 }
 
 
+REMARK = """\
+L'ASSISTENTE ha scritto un messaggio e il PROPRIETARIO risponde, in fretta e con errori ("nn" vuol dire non).
+Che cosa fa la risposta?
+- "commenta": giudica il messaggio dell'assistente, ringrazia, o chiede di cambiarlo
+- "racconta": dice qualcosa di nuovo: una cosa fatta, successa, misurata o decisa
+Esempi:
+ASSISTENTE "Tanti auguri, nonna!" PROPRIETARIO "un po freddo, meglio di prima pero" -> commenta
+ASSISTENTE "Tanti auguri, nonna!" PROPRIETARIO "ok va bene questo" -> commenta
+ASSISTENTE "Si pulisce con l'aceto." PROPRIETARIO "fatto, la moka è tornata nuova" -> racconta
+ASSISTENTE "Si pulisce con l'aceto." PROPRIETARIO "allora la porto a riparare" -> racconta"""
+REMARKS = {
+    "type": "object", "required": ["risposta"],
+    "properties": {"risposta": {"type": "string", "enum": ["commenta", "racconta"]}},
+}
+
+
+def drop_remarks(case: dict[str, Any], got: dict[str, Any], ask: Any) -> None:
+    """"Nice but too short" is about the answer just read, not about the project."""
+
+    kept = []
+    for e in got["kept"]:
+        n = next(n for n, (who, m) in enumerate(case["talk"]) if who == "o" and e["quote"] in m)
+        # A sentence that names a project, asks to remember or has a number is about something.
+        if n and e.get("by_model") and not e["asked_to"] and not x.numbers(e["quote"]):
+            start = time.monotonic()
+            said = ask(REMARK, [f'ASSISTENTE "{case["talk"][n - 1][1]}"\nPROPRIETARIO "{e["quote"]}"'], REMARKS, 60)
+            got["calls"].append({"text": said, "seconds": round(time.monotonic() - start, 1)})
+            if json.loads(said)["risposta"] == "commenta":
+                continue
+        kept.append(e)
+    got["kept"] = kept
+
+
 def only_a_name(quote: str) -> bool:
     """"So, the aquarium..": naming a project says nothing about it."""
 
@@ -717,7 +746,7 @@ def ask_corrections(case: dict[str, Any], got: dict[str, Any], ask: Any, both_wa
         taken = {o["corrects"] for o in got["kept"]}
         fits: dict[str, int] = {}
         for key, p, kind, text in memory[: order.index(e["key"])]:
-            same = len(x.stems(e["quote"]) & x.stems(text))
+            same = len(x.stems(e["quote"]) & x.stems(text) - x.stems(p))  # the project's name is not enough
             if p != e["project"] or p == "none" or kind in ("web", "tried") or key in taken or not same:
                 continue
             changed = True
@@ -739,7 +768,7 @@ def ask_corrections(case: dict[str, Any], got: dict[str, Any], ask: Any, both_wa
 
 def read(case: dict[str, Any], levers: int, ask: Any, person: bool, name: bool, corrects: bool,
          remarks: bool = False, both_ways: bool = False) -> dict[str, Any]:
-    got = run(case, 1 if levers == 4 else levers, ask, person or levers == 4, remarks)
+    got = run(case, 1 if levers == 4 else levers, ask, person or levers == 4)
     if levers == 4:
         other = run(case, 2, ask, True)
         both = {e["quote"] for e in other["kept"]}
@@ -747,6 +776,8 @@ def read(case: dict[str, Any], levers: int, ask: Any, person: bool, name: bool, 
         got["calls"] += other["calls"]
     if name:
         got["kept"] = [e for e in got["kept"] if not only_a_name(e["quote"])]
+    if remarks:
+        drop_remarks(case, got, ask)
     left = {f"V{i}" for i in range(1, len(case["old"]) + 1)} | {e["key"] for e in got["kept"]}
     for e in got["kept"]:
         e["corrects"] = e["corrects"] if e["corrects"] in left else None
