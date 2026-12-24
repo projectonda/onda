@@ -72,6 +72,7 @@ def test_pasted_parts() -> None:
         ("vedi https://example.org/a.", "https://example.org/a"),
         ("(http://example.org/a?b=1&c=2), poi", "http://example.org/a?b=1&c=2"),
         ("\u00abhttps://example.org\u00bb", "https://example.org"),
+        ("[https://example.org/a] e {https://example.org/b}", "https://example.org/a"),
         ("example.org", None),
         ("ftp://example.org", None),
     ],

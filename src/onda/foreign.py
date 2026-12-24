@@ -15,7 +15,7 @@ from .projects import split_words
 Spans = Sequence[tuple[int, int]]
 
 _HIDDEN = "\x00"
-_ADDRESS = re.compile(r"https?://[^\s\u00bb\u201d\")>\x00]+")
+_ADDRESS = re.compile(r"https?://[^\s\u00bb\u201d\")>\]}\x00]+")
 # «...», “...”, "..." (not 27" of a screen) and lines quoted as in a mail.
 # A quotation never closed goes on to the end: when in doubt, not the owner's.
 _QUOTED = re.compile(
