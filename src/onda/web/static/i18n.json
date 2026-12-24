@@ -195,7 +195,12 @@
     "history.confirm": "Eliminare questa conversazione? Non si può annullare.",
     "history.confirm_all": "Eliminare tutte le conversazioni? Non si può annullare.",
     "history.confirm_entries": "Da qui sono nate {n} voci nella memoria. OK: elimina anche quelle. Annulla: tienile.",
-    "err.not_saved": "Onda ha risposto, ma non è riuscita a salvare la conversazione. Controlla che ci sia spazio sul disco."
+    "err.not_saved": "Onda ha risposto, ma non è riuscita a salvare la conversazione. Controlla che ci sia spazio sul disco.",
+    "chat.remember": "Ricorda",
+    "chat.remembered": "Salvato in memoria",
+    "chat.remembered_in": "Salvato in: {where}",
+    "err.words_of_others": "Qui c'è testo incollato o tra virgolette: Onda non lo salva come se l'avessi detto tu. Scrivilo con parole tue, oppure aggiungi l'indirizzo della pagina da cui viene.",
+    "err.remember_too_long": "Il messaggio è troppo lungo per una voce (massimo 500 caratteri). Scrivi in una frase la cosa da ricordare."
   },
   "en": {
     "app.title": "Onda",
@@ -393,6 +398,11 @@
     "history.confirm": "Delete this conversation? This cannot be undone.",
     "history.confirm_all": "Delete all conversations? This cannot be undone.",
     "history.confirm_entries": "{n} entries in memory came from here. OK: delete them too. Cancel: keep them.",
-    "err.not_saved": "Onda answered, but could not save the conversation. Check that there is space on the disk."
+    "err.not_saved": "Onda answered, but could not save the conversation. Check that there is space on the disk.",
+    "chat.remember": "Remember",
+    "chat.remembered": "Saved in memory",
+    "chat.remembered_in": "Saved in: {where}",
+    "err.words_of_others": "This has pasted or quoted text: Onda does not save it as if you had said it. Write it in your own words, or add the address of the page it comes from.",
+    "err.remember_too_long": "The message is too long for an entry (at most 500 characters). Write in one sentence what to remember."
   }
 }

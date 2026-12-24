@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ..config import OndaSettings
+from ..foreign import spans
 from ..llm import ChatMessage, LLMBackend
 from ..llm_guard import LLMEndpointBlocked
 from ..log import get_logger
@@ -90,6 +91,8 @@ class Context:
     # Sent to the page before the answer; None = nothing to say.
     start: dict[str, Any] | None = None
     done: dict[str, Any] = field(default_factory=dict)  # added to the last event
+    # Parts of the question that arrived with a paste: somebody else's words.
+    pasted: list[tuple[int, int]] = field(default_factory=list)
     # What `ChatService._keep` needs to know, for the chat with memory.
     details: Any = None
 
@@ -101,6 +104,7 @@ class Turn:
     service: ChatService
     message: str
     lang: str
+    pasted: list[tuple[int, int]] = field(default_factory=list)
 
     async def run(self) -> AsyncIterator[dict[str, Any]]:
         """Events: {"type": "delta", "text"}, then "done" or "error".
@@ -128,6 +132,7 @@ class Turn:
             # Built here, not in `begin`: a "new conversation" arriving between
             # the two must not be answered with the old one as context.
             context = await svc._context(self.message, self.lang)
+            context.pasted = self.pasted
             if context.start is not None:
                 yield {"type": "start", **context.start}
             settings = svc.settings()
@@ -201,7 +206,7 @@ class ChatService:
         self.messages = []
         return self.state()
 
-    def begin(self, message: Any, lang: Any = "en") -> Turn:
+    def begin(self, message: Any, lang: Any = "en", pasted: Any = None) -> Turn:
         """Check a message (ChatError if refused); `Turn.run` answers it."""
 
         if not isinstance(message, str) or not message.strip():
@@ -212,7 +217,14 @@ class ChatService:
             raise ChatError("chat_busy", 409)
         # isinstance first: an unhashable value (a list) would raise in `in`.
         lang = lang if isinstance(lang, str) and lang in SYSTEM_PROMPTS else "en"
-        return Turn(self, message.strip(), lang)
+        # Checked on the text as the page sent it, then moved with the trimming.
+        cut, length = len(message) - len(message.lstrip()), len(message.strip())
+        parts = [
+            (max(a - cut, 0), min(b - cut, length))
+            for a, b in spans(pasted, len(message))
+            if b > cut and a - cut < length
+        ]
+        return Turn(self, message.strip(), lang, parts)
 
     def _prompt(self, last: ChatMessage) -> list[ChatMessage]:
         """The newest messages within the limits, oldest first, ending with `last`."""

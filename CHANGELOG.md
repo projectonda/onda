@@ -8,6 +8,10 @@ entry that talks about removing existing behavior should be very rare.
 
 ### Added
 
+* **"Remember" button** next to the owner's messages (`docs/v0.3-m3.md`, 3.8):
+  saves the message as an entry of the project of the conversation, without a
+  model. Pasted or quoted text is refused, unless it has its address: then it is
+  a source. `memory.sqlite` goes to `user_version` 4; older versions still open it.
 * **M3, chat with memory** (`src/onda/recall.py`, `src/onda/web/chat_memory.py`,
   `docs/v0.3-m3.md`): the answers take into account the interview, the facts
   about the owner and the entries of the project the question is about, shown
