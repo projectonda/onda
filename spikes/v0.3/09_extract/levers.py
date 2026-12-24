@@ -582,7 +582,7 @@ def ask_corrections(case: dict[str, Any], got: dict[str, Any], ask: Any) -> None
         best = [k for k, n in fits.items() if n == max(fits.values())]
         if len(best) == 1:  # two fit equally well: none
             e["corrects"] = best[0]
-            if e["kind"] == "tried":  # "not 12 but only 8" is no failed try
+            if e["kind"] == "tried" and e["outcome"] != "works":  # "not 12 but only 8" is no failed try
                 e["kind"], e["outcome"] = "stated", "none"
 
 
