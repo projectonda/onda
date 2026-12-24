@@ -15,6 +15,8 @@
 --name drops a sentence that only names the project ("so, the aquarium..").
 --corrects adds a short request for each pair of an entry and an earlier one of the
 same project that share a word: does the second replace the first?
+--both-ways asks it in both orders, and wants the same answer.
+--remarks adds a third answer to --person: a remark on the assistant's answer.
 
 --person adds a second, short question to 1 and 2: is a sentence that names no
 project about the project of the conversation, or about the person? Without it
@@ -597,12 +599,17 @@ SECONDA RICHIESTA: per ogni frase, di che cosa parla?
 - "progetto": un lavoro, un oggetto, una misura, una prova o una scelta del progetto indicato
 - "persona": salute, umore, famiglia, giornata, tempo che fa, saluti, o qualcosa che non c'entra
 FRASI"""
+# --remarks: "nice but too short" is about the answer just read, not the project.
+REMARKS = PERSON.replace("\nFRASI", """
+- "risposta": un giudizio o un ringraziamento per quello che ha appena scritto l'ASSISTENTE \
+("carino", "troppo lungo", "ok così", "non ho capito")
+FRASI""")
 
 
 # ---- One conversation ------------------------------------------------------------------------
 
 
-def run(case: dict[str, Any], levers: int, ask: Any, person: bool = False) -> dict[str, Any]:
+def run(case: dict[str, Any], levers: int, ask: Any, person: bool = False, remarks: bool = False) -> dict[str, Any]:
     """`ask(turns, schema, limit)` -> the text of the model."""
 
     x.PROJECTS = case.get("projects") or [
@@ -627,9 +634,9 @@ def run(case: dict[str, Any], levers: int, ask: Any, person: bool = False) -> di
         keys = schema["required"]
         lines = [line for line in turns[2].splitlines() if re.match(r"\[S\d+\] ", line)]
         where = {k: likely[line.split("] ", 1)[1]] for k, line in zip(keys, lines, strict=True)}
-        question = "\n".join([PERSON, *(f"{line} (progetto {where[k]})" for k, line in zip(keys, lines, strict=True))])
+        question = "\n".join([REMARKS if remarks else PERSON, *(f"{line} (progetto {where[k]})" for k, line in zip(keys, lines, strict=True))])
         fields = {"type": "object", "required": keys,
-                  "properties": {k: {"type": "string", "enum": ["progetto", "persona"]} for k in keys}}
+                  "properties": {k: {"type": "string", "enum": ["progetto", "persona", *(["risposta"] if remarks else [])]} for k in keys}}
         text = ask(system, [*turns[:2], question], fields, 200)
         calls.append(text)
         said = json.loads(text)
@@ -698,7 +705,7 @@ def only_a_name(quote: str) -> bool:
     return bool(x.stems(quote)) and x.stems(quote) <= names and not x.numbers(quote)
 
 
-def ask_corrections(case: dict[str, Any], got: dict[str, Any], ask: Any) -> None:
+def ask_corrections(case: dict[str, Any], got: dict[str, Any], ask: Any, both_ways: bool = False) -> None:
     """Sets `corrects` where the model finds it, among the entries that share a word."""
 
     memory = [(f"V{i}", p, k, t) for i, (p, k, t) in enumerate(case["old"], 1)]
@@ -713,10 +720,15 @@ def ask_corrections(case: dict[str, Any], got: dict[str, Any], ask: Any) -> None
             same = len(x.stems(e["quote"]) & x.stems(text))
             if p != e["project"] or p == "none" or kind in ("web", "tried") or key in taken or not same:
                 continue
-            start = time.monotonic()
-            said = ask(PAIR, [f'PRIMA "{text}"\nDOPO "{e["quote"]}"'], PAIRS, 60)
-            got["calls"].append({"text": said, "seconds": round(time.monotonic() - start, 1)})
-            if json.loads(said)["rapporto"] == "aggiorna":
+            changed = True
+            for one, two in [(text, e["quote"]), (e["quote"], text)][: 1 + both_ways]:
+                start = time.monotonic()
+                said = ask(PAIR, [f'PRIMA "{one}"\nDOPO "{two}"'], PAIRS, 60)
+                got["calls"].append({"text": said, "seconds": round(time.monotonic() - start, 1)})
+                changed = changed and json.loads(said)["rapporto"] == "aggiorna"
+                if not changed:
+                    break
+            if changed:
                 fits[key] = same
         best = [k for k, n in fits.items() if n == max(fits.values())]
         if len(best) == 1:  # two fit equally well: none
@@ -725,8 +737,9 @@ def ask_corrections(case: dict[str, Any], got: dict[str, Any], ask: Any) -> None
                 e["kind"], e["outcome"] = "stated", "none"
 
 
-def read(case: dict[str, Any], levers: int, ask: Any, person: bool, name: bool, corrects: bool) -> dict[str, Any]:
-    got = run(case, 1 if levers == 4 else levers, ask, person or levers == 4)
+def read(case: dict[str, Any], levers: int, ask: Any, person: bool, name: bool, corrects: bool,
+         remarks: bool = False, both_ways: bool = False) -> dict[str, Any]:
+    got = run(case, 1 if levers == 4 else levers, ask, person or levers == 4, remarks)
     if levers == 4:
         other = run(case, 2, ask, True)
         both = {e["quote"] for e in other["kept"]}
@@ -738,7 +751,7 @@ def read(case: dict[str, Any], levers: int, ask: Any, person: bool, name: bool, 
     for e in got["kept"]:
         e["corrects"] = e["corrects"] if e["corrects"] in left else None
     if corrects:
-        ask_corrections(case, got, ask)
+        ask_corrections(case, got, ask, both_ways)
     if levers:
         got["links"] = order_links(got["kept"], case["old"])
     return got
@@ -841,6 +854,8 @@ def main() -> None:
     p.add_argument("--levers", type=int, choices=(0, 1, 2, 4))
     p.add_argument("--name", action="store_true")
     p.add_argument("--corrects", action="store_true")
+    p.add_argument("--remarks", action="store_true")
+    p.add_argument("--both-ways", action="store_true")
     p.add_argument("--person", action="store_true")
     p.add_argument("--sets", nargs="+", default=["real", "chatty", "known"])
     p.add_argument("--out", type=Path)
@@ -858,7 +873,7 @@ def main() -> None:
     if not a.model or a.levers is None or not a.out:
         p.error("--model, --levers and --out are needed")
     done: dict[str, Any] = json.loads(a.out.read_text(encoding="utf-8")) if a.out.exists() else {}
-    settings = [a.model, a.levers, a.person, a.name, a.corrects]
+    settings = [a.model, a.levers, a.person, a.name, a.corrects, a.remarks, a.both_ways]
     if any(r.get("settings") != settings for r in done.values()):
         p.error(f"{a.out} was measured with other settings: use another file")
     real_chat = x.chat
@@ -876,7 +891,7 @@ def main() -> None:
     for name in a.sets:
         for i, case in enumerate(SETS[name]):
             if f"{name}:{i}" not in done:
-                done[f"{name}:{i}"] = {**read(case, a.levers, ask, a.person, a.name, a.corrects), "settings": settings}
+                done[f"{name}:{i}"] = {**read(case, a.levers, ask, a.person, a.name, a.corrects, a.remarks, a.both_ways), "settings": settings}
                 a.out.write_text(json.dumps(done, ensure_ascii=False, indent=1), encoding="utf-8")
     print(table(a.out.stem, done))
 
