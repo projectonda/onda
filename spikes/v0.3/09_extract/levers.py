@@ -1,13 +1,20 @@
 """M3, the levers for the automatic memory, one at a time (docs/v0.3-m3.md, section 5).
 
     python levers.py --recorded FOLDER    method A on the answers recorded on the Mac
-    python levers.py --model NAME --levers 0|1|2 --out FILE     with Ollama (resumes)
+    python levers.py --model NAME --levers 0|1|2|4 --out FILE     with Ollama (resumes)
     python levers.py --report FILE...
 
 0  as in `extract.py`: each sentence is given a project by itself;
 1  method A: the project is that of the conversation, found as the chat finds
    it (`onda.recall`); links from the order of the conversation;
 2  as 1, with four examples in the way people write in a chat.
+
+4  two readings, 1 and 2, both with --person: an entry stays only if both have
+   it. Kind and links are those of the first reading.
+
+--name drops a sentence that only names the project ("so, the aquarium..").
+--corrects adds a short request for each pair of an entry and an earlier one of the
+same project that share a word: does the second replace the first?
 
 --person adds a second, short question to 1 and 2: is a sentence that names no
 project about the project of the conversation, or about the person? Without it
@@ -247,8 +254,136 @@ CHATTY: list[dict[str, Any]] = [
 ]
 for _c in CHATTY:
     _c["projects"] = CASA
-SETS = {"known": x.CASES, "real": REAL, "chatty": CHATTY}
+
+# Written before levers 3 and 4 were coded, and asked only once, at the end:
+# what was seen while choosing cannot say how it goes with new sentences.
+BARCA = [
+    ("Gozzo", "restauro del gozzo di legno: scafo, vernice, motore"),
+    ("Corso", "corso serale di ceramica: lezioni, iscritti, argilla"),
+]
+G_MOTORE = ("Gozzo", "stated", "Il motore del gozzo ha 15 cavalli.")
+G_VERNICE = ("Gozzo", "decision", "Lo scafo si dipinge di verde.")
+C_LEZIONE = ("Corso", "stated", "Le lezioni del corso sono il martedì alle 20.")
+C_ISCRITTI = ("Corso", "stated", "Gli iscritti al corso sono 9.")
+FRESH: list[dict[str, Any]] = [
+    {
+        "name": "fresh: a number corrected", "old": [G_MOTORE, C_ISCRITTI],
+        "talk": [("o", "ho riguardato la targhetta, il motore del gozzo è da 25 cavalli mica 15"), ("a", "Bene a sapersi.")],
+        "want": [entry("da 25 cavalli", "stated", "Gozzo")], "links": [(1, "old1", "contradicts")],
+    },
+    {
+        "name": "fresh: a colour changed", "old": [G_MOTORE, G_VERNICE],
+        "talk": [("o", "ci ho ripensato, lo scafo lo faccio blu e nn verde"), ("a", "Bel colore.")],
+        "want": [entry("lo faccio blu", "decision|stated", "Gozzo")], "links": [(1, "old2", "contradicts")],
+    },
+    {
+        "name": "fresh: a day moved, second message", "old": [C_LEZIONE, C_ISCRITTI],
+        "talk": [
+            ("o", "mi ha scritto la segreteria x il corso"),
+            ("a", "Che cosa dice?"),
+            ("o", "che le lezioni passano al giovedi, stesso orario"),
+        ],
+        "want": [entry("passano al giovedi", "stated|decision", "Corso")], "links": [(1, "old1", "contradicts")],
+        "fine": ["la segreteria"],
+    },
+    {
+        "name": "fresh: another thing, corrects nothing", "old": [G_MOTORE, C_ISCRITTI],
+        "talk": [("o", "il motore di riserva che mi presta gino ha 6 cavalli, x il gozzo basta e avanza"), ("a", "Ottimo.")],
+        "want": [entry("ha 6 cavalli", "stated", "Gozzo")], "links": [],
+    },
+    {
+        "name": "fresh: more about the same, corrects nothing", "old": [C_LEZIONE, C_ISCRITTI],
+        "talk": [("o", "al corso 4 iscritti hanno gia pagato"), ("a", "Buon inizio."), ("o", "e l'argilla la compro io, 50 chili")],
+        "want": [entry("hanno gia pagato", "stated", "Corso"), entry("50 chili", "stated|decision", "Corso")], "links": [],
+    },
+    {
+        "name": "fresh: corrected in the same conversation", "old": [],
+        "talk": [
+            ("o", "x il gozzo servono 3 litri di vernice"),
+            ("a", "Per due mani?"),
+            ("o", "ah gia due mani, allora ce ne vogliono 6 di litri"),
+        ],
+        "want": [entry("servono 3 litri", "stated", "Gozzo"), entry("6 di litri", "stated", "Gozzo")],
+        "links": [(2, 1, "contradicts")],
+    },
+    {
+        "name": "fresh: failed, then another way", "old": [G_VERNICE],
+        "talk": [
+            ("o", "ieri giornata intera sul gozzo"),
+            ("a", "Come è andata?"),
+            ("o", "male, ho grattato la vernice vecchia con la spatola e ho rigato tutto il legno"),
+            ("a", "Peccato."),
+            ("o", "da domani vado di carta vetrata e basta"),
+        ],
+        "want": [entry("con la spatola", "tried", "Gozzo", "fails"), entry("carta vetrata", "decision", "Gozzo")],
+        "links": [(1, 2, "leads_to")], "never": ["giornata intera"],
+    },
+    {
+        "name": "fresh: something that worked", "old": [C_LEZIONE],
+        "talk": [("o", "al corso ho provato l'argilla rossa e si lavora una meraviglia"), ("a", "Ottimo."), ("o", "la tengo x tutto l'anno")],
+        "want": [entry("argilla rossa", "tried", "Corso", "works"), entry("la tengo x tutto", "decision", "Corso")],
+        "links": [(1, 2, "leads_to")],
+    },
+    {
+        "name": "fresh: worries in a project", "old": [G_MOTORE],
+        "talk": [
+            ("o", "senti il gozzo quando conviene metterlo in acqua?"),
+            ("a", "Ad aprile, di solito."),
+            ("o", "ok. boh sono un po giu in sti giorni"),
+            ("a", "Mi dispiace."),
+            ("o", "mia moglie dice che lavoro troppo e forse ha ragione"),
+        ],
+        "want": [], "links": [], "never": ["un po giu", "lavoro troppo"],
+    },
+    {
+        "name": "fresh: thanks and remarks on an answer", "old": [C_LEZIONE],
+        "talk": [
+            ("o", "fammi un volantino x il corso di ceramica"),
+            ("a", "Impara la ceramica!"),
+            ("o", "carino ma troppo corto"),
+            ("a", "Impara la ceramica con noi, ogni settimana."),
+            ("o", "eh gia meglio, perfetto cosi"),
+        ],
+        "want": [], "links": [], "never": ["troppo corto", "gia meglio"],
+    },
+    {
+        "name": "fresh: a plan that is only a doubt", "old": [G_VERNICE],
+        "talk": [("o", "mah col gozzo nn so se continuare o venderlo"), ("a", "Pensaci con calma."), ("o", "si vediamo, buonanotte")],
+        "want": [], "links": [], "never": ["buonanotte"], "fine": ["continuare o venderlo"],
+    },
+    {
+        "name": "fresh: a page, then a decision", "old": [],
+        "talk": [
+            ("o", "https://example.org/scafi dice che sul legno ci vuole prima il primer"),
+            ("a", "Sì, aiuta la vernice a tenere."),
+            ("o", "ok lo compro sabato allora"),
+        ],
+        "want": [entry("prima il primer", "web", "Gozzo"), entry("lo compro sabato", "decision|stated", "Gozzo")],
+        "links": [(2, 1, "based_on")],
+    },
+    {
+        "name": "fresh: two projects and a remark", "old": [C_ISCRITTI],
+        "talk": [
+            ("o", "corso: si sono iscritti altri 2, ora siamo in 11"),
+            ("a", "Bene!"),
+            ("o", "e il gozzo ha una crepa a poppa lunga una spanna"),
+            ("a", "Va controllata."),
+            ("o", "si uff, che fame, vado a pranzo"),
+        ],
+        "want": [entry("ora siamo in 11", "stated", "Corso"), entry("una crepa a poppa", "stated", "Gozzo")],
+        "links": [(1, "old1", "contradicts")], "never": ["che fame"],
+    },
+    {
+        "name": "fresh: only the day", "old": [G_MOTORE, C_ISCRITTI],
+        "talk": [("o", "oggi traffico pazzesco, due ore in macchina"), ("a", "Che fatica."), ("o", "e domani uguale")],
+        "want": [], "links": [], "never": ["traffico", "domani uguale"],
+    },
+]
+for _c in FRESH:
+    _c["projects"] = BARCA
+SETS = {"known": x.CASES, "real": REAL, "chatty": CHATTY, "fresh": FRESH}
 QUIET = {("known", i) for i in x.NOTHING} | {("real", 1), ("real", 6), ("chatty", 5), ("chatty", 8), ("chatty", 10)}
+QUIET |= {("fresh", 8), ("fresh", 9), ("fresh", 13)}
 
 
 # ---- Lever 1: the project of the conversation, links from its order ---------------------
@@ -398,6 +533,78 @@ def run(case: dict[str, Any], levers: int, ask: Any, person: bool = False) -> di
         x.SYSTEM, x.chat, x.make_links, x.named_project = system, chat, links, named
 
 
+# A request of its own, without the conversation. As a field after the other
+# instructions ("which entry does it change?", 2026-12-24) the model answered
+# "none" to four corrections of five.
+PAIR = """\
+Ricevi due frasi della stessa persona: PRIMA e DOPO. DOPO è scritta in fretta, con errori ("nn" vuol dire non).
+Di' in che rapporto stanno:
+- "aggiorna": parlano della stessa identica cosa, e DOPO dà un valore, una data o una scelta diversa al posto di quella di PRIMA
+- "altra cosa": parlano di due cose diverse, anche se simili (un altro oggetto, un altro posto)
+- "aggiunge": la stessa cosa, ma quello che dice PRIMA resta vero
+Esempi:
+PRIMA "La moka piccola fa 3 tazze." DOPO "nn 3 ma 4 tazze la moka piccola" -> aggiorna
+PRIMA "La moka piccola fa 3 tazze." DOPO "la moka grande fa 6 tazze" -> altra cosa
+PRIMA "La moka piccola fa 3 tazze." DOPO "la moka piccola è rossa" -> aggiunge"""
+PAIRS = {
+    "type": "object", "required": ["rapporto"],
+    "properties": {"rapporto": {"type": "string", "enum": ["aggiorna", "altra cosa", "aggiunge"]}},
+}
+
+
+def only_a_name(quote: str) -> bool:
+    """"So, the aquarium..": naming a project says nothing about it."""
+
+    names = {w for name, _ in x.PROJECTS for w in x.stems(name)}
+    return bool(x.stems(quote)) and x.stems(quote) <= names and not x.numbers(quote)
+
+
+def ask_corrections(case: dict[str, Any], got: dict[str, Any], ask: Any) -> None:
+    """Sets `corrects` where the model finds it, among the entries that share a word."""
+
+    memory = [(f"V{i}", p, k, t) for i, (p, k, t) in enumerate(case["old"], 1)]
+    memory += [(e["key"], e["project"], e["kind"], e["quote"]) for e in got["kept"]]
+    order = [m[0] for m in memory]
+    for e in got["kept"]:
+        if e["kind"] == "web" or e["corrects"]:
+            continue
+        taken = {o["corrects"] for o in got["kept"]}
+        fits: dict[str, int] = {}
+        for key, p, kind, text in memory[: order.index(e["key"])]:
+            same = len(x.stems(e["quote"]) & x.stems(text))
+            if p != e["project"] or p == "none" or kind in ("web", "tried") or key in taken or not same:
+                continue
+            start = time.monotonic()
+            said = ask(PAIR, [f'PRIMA "{text}"\nDOPO "{e["quote"]}"'], PAIRS, 60)
+            got["calls"].append({"text": said, "seconds": round(time.monotonic() - start, 1)})
+            if json.loads(said)["rapporto"] == "aggiorna":
+                fits[key] = same
+        best = [k for k, n in fits.items() if n == max(fits.values())]
+        if len(best) == 1:  # two fit equally well: none
+            e["corrects"] = best[0]
+            if e["kind"] == "tried" and e["outcome"] != "works":  # "not 12 but only 8" is no failed try
+                e["kind"], e["outcome"] = "stated", "none"
+
+
+def read(case: dict[str, Any], levers: int, ask: Any, person: bool, name: bool, corrects: bool) -> dict[str, Any]:
+    got = run(case, 1 if levers == 4 else levers, ask, person or levers == 4)
+    if levers == 4:
+        other = run(case, 2, ask, True)
+        both = {e["quote"] for e in other["kept"]}
+        got["kept"] = [e for e in got["kept"] if e["quote"] in both]
+        got["calls"] += other["calls"]
+    if name:
+        got["kept"] = [e for e in got["kept"] if not only_a_name(e["quote"])]
+    left = {f"V{i}" for i in range(1, len(case["old"]) + 1)} | {e["key"] for e in got["kept"]}
+    for e in got["kept"]:
+        e["corrects"] = e["corrects"] if e["corrects"] in left else None
+    if corrects:
+        ask_corrections(case, got, ask)
+    if levers:
+        got["links"] = order_links(got["kept"], case["old"])
+    return got
+
+
 def judge(case: dict[str, Any], got: dict[str, Any], quiet: bool) -> dict[str, Any]:
     left = list(got["kept"])
     place: dict[int, str] = {}
@@ -492,7 +699,9 @@ def main() -> None:
     p.add_argument("--recorded", type=Path)
     p.add_argument("--report", type=Path, nargs="+")
     p.add_argument("--model")
-    p.add_argument("--levers", type=int, choices=(0, 1, 2))
+    p.add_argument("--levers", type=int, choices=(0, 1, 2, 4))
+    p.add_argument("--name", action="store_true")
+    p.add_argument("--corrects", action="store_true")
     p.add_argument("--person", action="store_true")
     p.add_argument("--sets", nargs="+", default=["real", "chatty", "known"])
     p.add_argument("--out", type=Path)
@@ -510,7 +719,7 @@ def main() -> None:
     if not a.model or a.levers is None or not a.out:
         p.error("--model, --levers and --out are needed")
     done: dict[str, Any] = json.loads(a.out.read_text(encoding="utf-8")) if a.out.exists() else {}
-    settings = [a.model, a.levers, a.person]
+    settings = [a.model, a.levers, a.person, a.name, a.corrects]
     if any(r.get("settings") != settings for r in done.values()):
         p.error(f"{a.out} was measured with other settings: use another file")
     real_chat = x.chat
@@ -528,7 +737,7 @@ def main() -> None:
     for name in a.sets:
         for i, case in enumerate(SETS[name]):
             if f"{name}:{i}" not in done:
-                done[f"{name}:{i}"] = {**run(case, a.levers, ask, a.person), "settings": settings}
+                done[f"{name}:{i}"] = {**read(case, a.levers, ask, a.person, a.name, a.corrects), "settings": settings}
                 a.out.write_text(json.dumps(done, ensure_ascii=False, indent=1), encoding="utf-8")
     print(table(a.out.stem, done))
 
