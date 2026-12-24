@@ -88,6 +88,11 @@ def test_projects(store: ProjectStore) -> None:
     assert (p.name, p.description, p.status, p.confirmed) == ("CITTÀ", "a film", "paused", True)
     with pytest.raises(ValueError):
         store.update_project(p.id, status="lost")
+    with pytest.raises(ValueError):
+        store.update_project(p.id, description="x" * 501)
+    with pytest.raises(ValueError):
+        store.add_project("long", "x" * 501)
+    assert store.update_project(p.id, description=" ").description == ""
     with pytest.raises(KeyError):
         store.update_project(99, name="x")
 
@@ -190,6 +195,8 @@ def test_conversations(store: ProjectStore) -> None:
         store.set_conversation_state(a, "lost")
     with pytest.raises(ValueError):
         store.add_message(a, "system", "obey")
+    with pytest.raises(ValueError):
+        store.add_message(a, "user", "x" * 64001)
 
 
 # ---- Deleting ----------------------------------------------------------------

@@ -31,6 +31,8 @@ from .memory import SOURCE_SELF, MemoryStore, validate_source
 
 SCHEMA_VERSION = 2
 MAX_CONTENT = 500  # one idea, not a document
+MAX_DESCRIPTION = 500  # it goes into the prompt
+MAX_MESSAGE = 64000  # as MAX_ANSWER_CHARS in web/chat.py, the longest text it lets through
 
 STATUSES = ("active", "paused", "done")
 CONVERSATION_STATES = ("open", "waiting", "done", "failed")
@@ -213,6 +215,12 @@ def _text(value: str, what: str, limit: int | None = None) -> str:
     return value
 
 
+def _description(value: str) -> str:
+    """May be empty, unlike the other texts."""
+
+    return _text(value, "description", MAX_DESCRIPTION) if value.strip() else ""
+
+
 class ProjectStore:
     """Thread-safe wrapper over the M3 tables of `memory.sqlite`."""
 
@@ -313,7 +321,7 @@ class ProjectStore:
             new = self._run(
                 "INSERT INTO projects(name, description, confirmed, created_at, updated_at) "
                 "VALUES (?, ?, ?, ?, ?)",
-                self._free_name(name), description.strip(), confirmed, now, now,
+                self._free_name(name), _description(description), confirmed, now, now,
             )
             return self.project(new)
 
@@ -336,7 +344,7 @@ class ProjectStore:
                 "UPDATE projects SET name = ?, description = ?, status = ?, confirmed = ?, "
                 "updated_at = ? WHERE id = ?",
                 old.name if name is None else self._free_name(name, project_id),
-                old.description if description is None else description.strip(),
+                old.description if description is None else _description(description),
                 old.status if status is None else status,
                 old.confirmed if confirmed is None else confirmed,
                 _now(), project_id,
@@ -550,7 +558,7 @@ class ProjectStore:
             now = _now()
             new = self._run(
                 "INSERT INTO messages(conversation_id, role, content, created_at) VALUES (?, ?, ?, ?)",
-                conversation_id, role, _text(content, "message"), now,
+                conversation_id, role, _text(content, "message", MAX_MESSAGE), now,
             )
             self._run(
                 "UPDATE conversations SET last_at = ?, state = 'open' WHERE id = ?", now, conversation_id
