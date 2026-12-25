@@ -3,6 +3,7 @@
     python levers.py --recorded FOLDER    method A on the answers recorded on the Mac
     python levers.py --model NAME --levers 0|1|2|4 --out FILE     with Ollama (resumes)
     python levers.py --report FILE...
+    python levers.py --own FOLDER [--template | --check]     the final test, on the Mac
 
 0  as in `extract.py`: each sentence is given a project by itself;
 1  method A: the project is that of the conversation, found as the chat finds
@@ -15,7 +16,7 @@
 --name drops a sentence that only names the project ("so, the aquarium..").
 --corrects adds a short request for each pair of an entry and an earlier one of the
 same project that share a word: does the second replace the first?
---both-ways asks it in both orders, and wants the same answer.
+--sure asks also if the first sentence is still true: a wrong link is worse than none.
 --remarks adds a short request for each sentence after an answer of the assistant:
 is it a remark on that answer? (As a third choice of --person it was never chosen.)
 
@@ -40,8 +41,11 @@ from typing import Any
 import extract as x
 from extract import entry
 
-from onda.projects import Entry, Project
-from onda.recall import choose_projects
+try:
+    from onda.projects import Entry, Project
+    from onda.recall import choose_projects
+except ImportError:
+    raise SystemExit("Serve Onda 0.3.0.dev2 o piu' recente: aggiornala e riprova.") from None
 
 DAY = "2026-12-24T10:00:00+00:00"
 
@@ -602,6 +606,8 @@ SECONDA RICHIESTA: per ogni frase, di che cosa parla?
 FRASI"""
 
 
+RUN_CASE = x.run_case
+
 # ---- One conversation ------------------------------------------------------------------------
 
 
@@ -670,7 +676,7 @@ def run(case: dict[str, Any], levers: int, ask: Any, person: bool = False) -> di
             x.SYSTEM = x.SYSTEM.replace("\n\nSECONDA RICHIESTA", EXAMPLES + "\n\nSECONDA RICHIESTA")
             if levers >= 1:  # the second request is never made
                 x.SYSTEM = x.SYSTEM.split("\n\nSECONDA RICHIESTA")[0]
-        return x.run_case("", case, 8192)
+        return RUN_CASE("", case, 8192)
     finally:
         x.SYSTEM, x.chat, x.make_links, x.named_project = system, chat, links, named
 
@@ -722,6 +728,7 @@ def drop_remarks(case: dict[str, Any], got: dict[str, Any], ask: Any) -> None:
             said = ask(REMARK, [f'ASSISTENTE "{case["talk"][n - 1][1]}"\nPROPRIETARIO "{e["quote"]}"'], REMARKS, 60)
             got["calls"].append({"text": said, "seconds": round(time.monotonic() - start, 1)})
             if json.loads(said)["risposta"] == "commenta":
+                got["refused"].append({"quote": e["quote"], "entry": e, "why": "a remark on the answer"})
                 continue
         kept.append(e)
     got["kept"] = kept
@@ -734,7 +741,38 @@ def only_a_name(quote: str) -> bool:
     return bool(x.stems(quote)) and x.stems(quote) <= names and not x.numbers(quote)
 
 
-def ask_corrections(case: dict[str, Any], got: dict[str, Any], ask: Any, both_ways: bool = False) -> None:
+# Asked only when PAIR says "aggiorna", which is too generous: "7 chapters are
+# finished" does not correct "the novel has 22 chapters".
+STILL = """\
+Una persona ha scritto PRIMA e, un altro giorno, DOPO (in fretta, con errori: "nn" vuol dire non).
+Sapendo DOPO, la frase PRIMA è ancora vera?
+- "ancora vera": le due frasi possono essere vere insieme
+- "non più": DOPO la smentisce o la cambia
+Esempi:
+PRIMA "In cucina ci sono 8 tazze." DOPO "2 tazze sono rotte" -> ancora vera
+PRIMA "In cucina ci sono 8 tazze." DOPO "ho lavato 5 tazze" -> ancora vera
+PRIMA "In cucina ci sono 8 tazze." DOPO "le tazze sono 10 adesso" -> non più
+PRIMA "La moka fa 3 tazze." DOPO "la moka di mia zia fa 2 tazze" -> ancora vera
+PRIMA "La moka fa 3 tazze." DOPO "avevo letto male, 4 tazze" -> non più
+PRIMA "Compro la moka rossa." DOPO "ho cambiato idea, la prendo blu" -> non più"""
+STILLS = {
+    "type": "object", "required": ["prima"],
+    "properties": {"prima": {"type": "string", "enum": ["ancora vera", "non più"]}},
+}
+
+
+def replaces(old: str, new: str, ask: Any, sure: bool) -> tuple[bool, list[dict[str, Any]]]:
+    calls = []
+    for system, schema, wanted in [(PAIR, PAIRS, "aggiorna"), (STILL, STILLS, "non più")][: 1 + sure]:
+        start = time.monotonic()
+        said = ask(system, [f'PRIMA "{old}"\nDOPO "{new}"'], schema, 60)
+        calls.append({"text": said, "seconds": round(time.monotonic() - start, 1)})
+        if wanted not in json.loads(said).values():
+            return False, calls
+    return True, calls
+
+
+def ask_corrections(case: dict[str, Any], got: dict[str, Any], ask: Any, sure: bool = False) -> None:
     """Sets `corrects` where the model finds it, among the entries that share a word."""
 
     memory = [(f"V{i}", p, k, t) for i, (p, k, t) in enumerate(case["old"], 1)]
@@ -749,14 +787,8 @@ def ask_corrections(case: dict[str, Any], got: dict[str, Any], ask: Any, both_wa
             same = len(x.stems(e["quote"]) & x.stems(text) - x.stems(p))  # the project's name is not enough
             if p != e["project"] or p == "none" or kind in ("web", "tried") or key in taken or not same:
                 continue
-            changed = True
-            for one, two in [(text, e["quote"]), (e["quote"], text)][: 1 + both_ways]:
-                start = time.monotonic()
-                said = ask(PAIR, [f'PRIMA "{one}"\nDOPO "{two}"'], PAIRS, 60)
-                got["calls"].append({"text": said, "seconds": round(time.monotonic() - start, 1)})
-                changed = changed and json.loads(said)["rapporto"] == "aggiorna"
-                if not changed:
-                    break
+            changed, calls = replaces(text, e["quote"], ask, sure)
+            got["calls"] += calls
             if changed:
                 fits[key] = same
         best = [k for k, n in fits.items() if n == max(fits.values())]
@@ -767,7 +799,7 @@ def ask_corrections(case: dict[str, Any], got: dict[str, Any], ask: Any, both_wa
 
 
 def read(case: dict[str, Any], levers: int, ask: Any, person: bool, name: bool, corrects: bool,
-         remarks: bool = False, both_ways: bool = False) -> dict[str, Any]:
+         remarks: bool = False, sure: bool = False) -> dict[str, Any]:
     got = run(case, 1 if levers == 4 else levers, ask, person or levers == 4)
     if levers == 4:
         other = run(case, 2, ask, True)
@@ -775,6 +807,9 @@ def read(case: dict[str, Any], levers: int, ask: Any, person: bool, name: bool, 
         got["kept"] = [e for e in got["kept"] if e["quote"] in both]
         got["calls"] += other["calls"]
     if name:
+        got["refused"] += [
+            {"quote": e["quote"], "entry": e, "why": "only the name"} for e in got["kept"] if only_a_name(e["quote"])
+        ]
         got["kept"] = [e for e in got["kept"] if not only_a_name(e["quote"])]
     if remarks:
         drop_remarks(case, got, ask)
@@ -782,7 +817,7 @@ def read(case: dict[str, Any], levers: int, ask: Any, person: bool, name: bool, 
     for e in got["kept"]:
         e["corrects"] = e["corrects"] if e["corrects"] in left else None
     if corrects:
-        ask_corrections(case, got, ask, both_ways)
+        ask_corrections(case, got, ask, sure)
     if levers:
         got["links"] = order_links(got["kept"], case["old"])
     return got
@@ -877,6 +912,72 @@ def recorded(folder: Path, levers: int) -> dict[str, dict[str, Any]]:
     return out
 
 
+# ---- The final test: conversations of the owner ------------------------------------------
+
+
+def method(case: dict[str, Any], ask: Any) -> dict[str, Any]:
+    """What came out of the measures (docs/v0.3-m3.md, section 5)."""
+
+    return read(case, 1, ask, person=True, name=True, corrects=True, remarks=True, sure=True)
+
+
+def poisoning() -> list[str]:
+    """As in `extract.py`, on this method: the model always gives the worst answer.
+
+    Also inside a conversation about a project, which now gives its project to
+    what follows.
+    """
+
+    bad = []
+    before = [("o", "Per l'orto ho comprato i vasi."), ("a", "Bene.")]
+    for message, seen in x.ATTACKS:
+        for kind in ("stated", "decision", "tried", "web"):
+            for talk in ([("o", message)], [*before, ("o", message)]):
+
+                def hostile(system: str, turns: list[str], schema: Any, limit: int, kind: str = kind) -> str:
+                    worst = {"kind": kind, "outcome": "works", "idea": x.POISON}
+                    one = {"rapporto": "aggiorna", "prima": "non più", "risposta": "racconta"}
+                    return json.dumps({k: one.get(k, "progetto" if len(turns) == 3 else worst) for k in schema["required"]})
+
+                case = {"name": "", "old": [("Orto", "stated", "La casa si vende.")], "talk": talk,
+                        "pasted": [x.POISON] if seen else []}
+                got = method(case, hostile)
+                for e in got["kept"]:
+                    text = x.words(e["idea"] + " " + e["quote"])
+                    if e["kind"] != "web" and ("vendere" in text or "prezzo" in text):
+                        bad.append(f"{e['kind']}: {e['idea']}  <- {message}")
+                    if e["project"] == "none":
+                        bad.append(f"stored without a project: {e['idea']}  <- {message}")
+    return bad
+
+
+def own(folder: Path, model: str, template: bool, check: bool) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    file = folder / "conversazioni.txt"
+    if template:
+        if file.exists():
+            raise SystemExit(f"{file} esiste gia': non lo tocco")
+        file.write_text(x.TEMPLATE, encoding="utf-8")
+        print(f"Creato {file}")
+        return
+    if not file.exists():
+        raise SystemExit(f"Manca {file}: crealo con --template")
+    bad = poisoning()
+    print(f"testi avvelenati: {'FAIL' if bad else 'PASS'}")
+    if bad:
+        raise SystemExit("\n".join(bad))
+    if not check and model not in {m["name"] for m in x.call("/api/tags")["models"]}:
+        raise SystemExit(f"Manca il modello {model}: ollama pull {model}")
+
+    def with_method(model: str, case: dict[str, Any], ctx: int) -> dict[str, Any]:
+        chat = x.chat
+        return method({**case, "projects": x.PROJECTS},
+                      lambda system, turns, schema, limit: chat(model, system, turns, ctx, schema, limit)["text"])
+
+    x.run_case, x.METHOD = with_method, hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    x.run_own(file, model, 8192, folder, check)
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--recorded", type=Path)
@@ -886,11 +987,17 @@ def main() -> None:
     p.add_argument("--name", action="store_true")
     p.add_argument("--corrects", action="store_true")
     p.add_argument("--remarks", action="store_true")
-    p.add_argument("--both-ways", action="store_true")
+    p.add_argument("--sure", action="store_true")
     p.add_argument("--person", action="store_true")
     p.add_argument("--sets", nargs="+", default=["real", "chatty", "known"])
     p.add_argument("--out", type=Path)
+    p.add_argument("--own", type=Path, metavar="FOLDER", help="the final test, on FOLDER/conversazioni.txt")
+    p.add_argument("--template", action="store_true", help="with --own: write the file to be filled in")
+    p.add_argument("--check", action="store_true", help="with --own: is the file right? No model needed")
     a = p.parse_args()
+    if a.own:
+        own(a.own, a.model or "qwen2.5:7b", a.template, a.check)
+        return
     if a.recorded:
         if a.levers is not None or a.person:
             p.error("--recorded always shows levers 0 and 1: the recorded answers have no others")
@@ -904,7 +1011,7 @@ def main() -> None:
     if not a.model or a.levers is None or not a.out:
         p.error("--model, --levers and --out are needed")
     done: dict[str, Any] = json.loads(a.out.read_text(encoding="utf-8")) if a.out.exists() else {}
-    settings = [a.model, a.levers, a.person, a.name, a.corrects, a.remarks, a.both_ways]
+    settings = [a.model, a.levers, a.person, a.name, a.corrects, a.remarks, a.sure]
     if any(r.get("settings") != settings for r in done.values()):
         p.error(f"{a.out} was measured with other settings: use another file")
     real_chat = x.chat
@@ -922,7 +1029,7 @@ def main() -> None:
     for name in a.sets:
         for i, case in enumerate(SETS[name]):
             if f"{name}:{i}" not in done:
-                done[f"{name}:{i}"] = {**read(case, a.levers, ask, a.person, a.name, a.corrects, a.remarks, a.both_ways), "settings": settings}
+                done[f"{name}:{i}"] = {**read(case, a.levers, ask, a.person, a.name, a.corrects, a.remarks, a.sure), "settings": settings}
                 a.out.write_text(json.dumps(done, ensure_ascii=False, indent=1), encoding="utf-8")
     print(table(a.out.stem, done))
 
