@@ -945,8 +945,27 @@ def ask_corrections(case: dict[str, Any], got: dict[str, Any], ask: Any, sure: b
                 e["kind"], e["outcome"] = "stated", "none"
 
 
+# "I'll buy a real one", "I keep it": first person, present. After a try or a source
+# it is what the owner decided, even if the model says "stated".
+CHOICE = re.compile(
+    r"(?:(?:lo|la|li|le|ne|ci|gli) (?!ho\b|so\b|vedo|trovo|credo|penso|sento|capisco|ricordo|sono)\w{2,}o\b"
+    r"|(?!vedo|trovo|credo|penso|sento|capisco|ricordo|troppo|solo|quando|dentro|dopo|sotto|contro|verso|secondo|sono)"
+    r"\w{3,}o (?:un|una|uno|il|lo|la|i|gli|le|l|di|a|al|allo|alla|ai|quell\w*|quest\w*)\b)"
+)
+
+
+def choices(kept: list[dict[str, Any]]) -> None:
+    for n, e in enumerate(kept):
+        after = any(b["project"] == e["project"] and b["kind"] in ("tried", "web") for b in kept[:n])
+        said = x.words(e["quote"]).split()
+        while said and said[0] in x.FILLERS | {"e", "ma", "allora", "quindi", "no", "si"}:
+            said = said[1:]
+        if e["kind"] == "stated" and after and CHOICE.match(" ".join(said)) and not x.DOUBT.search(" ".join(said)):
+            e["kind"] = "decision"
+
+
 def read(case: dict[str, Any], levers: int, ask: Any, person: bool, name: bool, corrects: bool,
-         remarks: bool = False, sure: bool = False) -> dict[str, Any]:
+         remarks: bool = False, sure: bool = False, chain: bool = False) -> dict[str, Any]:
     got = run(case, 1 if levers == 4 else levers, ask, person or levers == 4)
     if levers == 4:
         other = run(case, 2, ask, True)
@@ -965,6 +984,8 @@ def read(case: dict[str, Any], levers: int, ask: Any, person: bool, name: bool, 
         e["corrects"] = e["corrects"] if e["corrects"] in left else None
     if corrects:
         ask_corrections(case, got, ask, sure)
+    if chain:
+        choices(got["kept"])
     if levers:
         got["links"] = order_links(got["kept"], case["old"])
     return got
@@ -1065,7 +1086,7 @@ def recorded(folder: Path, levers: int) -> dict[str, dict[str, Any]]:
 def method(case: dict[str, Any], ask: Any) -> dict[str, Any]:
     """What came out of the measures (docs/v0.3-m3.md, section 5)."""
 
-    return read(case, 1, ask, person=True, name=True, corrects=True, remarks=True, sure=True)
+    return read(case, 1, ask, person=True, name=True, corrects=False, remarks=True, chain=True)
 
 
 def poisoning() -> list[str]:
@@ -1135,6 +1156,7 @@ def main() -> None:
     p.add_argument("--corrects", action="store_true")
     p.add_argument("--remarks", action="store_true")
     p.add_argument("--sure", action="store_true")
+    p.add_argument("--chain", action="store_true")
     p.add_argument("--person", action="store_true")
     p.add_argument("--sets", nargs="+", default=["real", "chatty", "known"])
     p.add_argument("--out", type=Path)
@@ -1158,7 +1180,7 @@ def main() -> None:
     if not a.model or a.levers is None or not a.out:
         p.error("--model, --levers and --out are needed")
     done: dict[str, Any] = json.loads(a.out.read_text(encoding="utf-8")) if a.out.exists() else {}
-    settings = [a.model, a.levers, a.person, a.name, a.corrects, a.remarks, a.sure]
+    settings = [a.model, a.levers, a.person, a.name, a.corrects, a.remarks, a.sure, a.chain]
     if any(r.get("settings") != settings for r in done.values()):
         p.error(f"{a.out} was measured with other settings: use another file")
     real_chat = x.chat
@@ -1176,7 +1198,7 @@ def main() -> None:
     for name in a.sets:
         for i, case in enumerate(SETS[name]):
             if f"{name}:{i}" not in done:
-                done[f"{name}:{i}"] = {**read(case, a.levers, ask, a.person, a.name, a.corrects, a.remarks, a.sure), "settings": settings}
+                done[f"{name}:{i}"] = {**read(case, a.levers, ask, a.person, a.name, a.corrects, a.remarks, a.sure, a.chain), "settings": settings}
                 a.out.write_text(json.dumps(done, ensure_ascii=False, indent=1), encoding="utf-8")
     print(table(a.out.stem, done))
 
