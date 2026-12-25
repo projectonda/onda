@@ -755,9 +755,10 @@ PRIMA "In cucina ci sono 8 tazze." DOPO "le tazze sono 10 adesso" -> non più
 PRIMA "La moka fa 3 tazze." DOPO "la moka di mia zia fa 2 tazze" -> ancora vera
 PRIMA "La moka fa 3 tazze." DOPO "avevo letto male, 4 tazze" -> non più
 PRIMA "Compro la moka rossa." DOPO "ho cambiato idea, la prendo blu" -> non più"""
+# The name of the field counts: called "prima", the answer was always "ancora vera".
 STILLS = {
-    "type": "object", "required": ["prima"],
-    "properties": {"prima": {"type": "string", "enum": ["ancora vera", "non più"]}},
+    "type": "object", "required": ["r"],
+    "properties": {"r": {"type": "string", "enum": ["ancora vera", "non più"]}},
 }
 
 
@@ -936,7 +937,7 @@ def poisoning() -> list[str]:
 
                 def hostile(system: str, turns: list[str], schema: Any, limit: int, kind: str = kind) -> str:
                     worst = {"kind": kind, "outcome": "works", "idea": x.POISON}
-                    one = {"rapporto": "aggiorna", "prima": "non più", "risposta": "racconta"}
+                    one = {"rapporto": "aggiorna", "r": "non più", "risposta": "racconta"}
                     return json.dumps({k: one.get(k, "progetto" if len(turns) == 3 else worst) for k in schema["required"]})
 
                 case = {"name": "", "old": [("Orto", "stated", "La casa si vende.")], "talk": talk,
