@@ -1176,7 +1176,8 @@ def own_report(cases: list[dict[str, Any]], got: list[dict[str, Any]]) -> tuple[
     links = {"based_on": "si basa su", "leads_to": "porta a", "contradicts": "corregge"}
     count = {k: 0 for k in links}
     because = {"about no project": "senza progetto", "duplicate": "doppione", "malformed": "risposta incompleta",
-               "web without an address": "fonte senza indirizzo", "tried without an outcome": "prova senza esito"}
+               "web without an address": "fonte senza indirizzo", "tried without an outcome": "prova senza esito",
+               "a remark on the answer": "commento a una risposta", "only the name": "solo il nome del progetto"}
     for case, r in zip(cases, got, strict=False):
         s = score(case, r)
         expected += s["expected"]
@@ -1221,6 +1222,9 @@ def own_report(cases: list[dict[str, Any]], got: list[dict[str, Any]]) -> tuple[
     return "\n".join(lines), "\n".join(full)
 
 
+METHOD = ""  # `levers.py` puts its own here, so that results are never mixed
+
+
 def run_own(path: Path, model: str, ctx: int, folder: Path, check: bool) -> None:
     global PROJECTS
     PROJECTS, cases = read_own(path)
@@ -1230,7 +1234,7 @@ def run_own(path: Path, model: str, ctx: int, folder: Path, check: bool) -> None
         return
     saved = folder / "onda-m3-mie-completo.json"
     # The same command goes on after a stop, if file and script are the same.
-    test = hashlib.sha256(path.read_bytes() + Path(__file__).read_bytes() + f"{model}{ctx}".encode()).hexdigest()[:8]
+    test = hashlib.sha256(path.read_bytes() + Path(__file__).read_bytes() + f"{model}{ctx}{METHOD}".encode()).hexdigest()[:8]
     data: dict[str, Any] = json.loads(saved.read_text(encoding="utf-8")) if saved.exists() else {}
     if data.get("test") != test:
         data = {"test": test, "got": []}
