@@ -958,7 +958,7 @@ def choices(kept: list[dict[str, Any]]) -> None:
     for n, e in enumerate(kept):
         after = any(b["project"] == e["project"] and b["kind"] in ("tried", "web") for b in kept[:n])
         said = x.words(e["quote"]).split()
-        while said and said[0] in x.FILLERS | {"e", "ma", "allora", "quindi", "no", "si"}:
+        while said and said[0] in (x.FILLERS | {"quindi"}) - {"lo", "la", "li", "le", "gli", "ne", "ci"}:
             said = said[1:]
         if e["kind"] == "stated" and after and CHOICE.match(" ".join(said)) and not x.DOUBT.search(" ".join(said)):
             e["kind"] = "decision"
