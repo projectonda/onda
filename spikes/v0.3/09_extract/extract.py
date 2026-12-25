@@ -697,9 +697,14 @@ HOPE = re.compile(r"(spero|speriamo|temo|temiamo|ho paura|abbiamo paura|incroci(
 
 def is_hope(text: str) -> bool:
     said = words(text).split()
-    while said and (said[0] in FILLERS or said[0] in ("e", "ma", "mah", "boh", "pero")):
+    # One word at a time: "ho" is a filler, but "ho paura" is not.
+    while said:
+        if HOPE.match(" ".join(said)):
+            return True
+        if said[0] not in FILLERS | {"mah", "boh", "pero"}:
+            return False
         said = said[1:]
-    return bool(HOPE.match(" ".join(said)))
+    return False
 
 
 THEREFORE = re.compile(r"\b(allora|quindi|percio|cosi)\b")
@@ -1068,12 +1073,21 @@ SAME_STORY = [  # with the words of the project "Documentario" only
 ]
 
 
+HOPES = [  # sentence, is it only a hope or a fear?
+    ("ho paura che si rompa", True), ("e niente, speriamo bene", True), ("ma temo sia tardi", True),
+    ("mah, spero che l'audio regga", True), ("boh chissà se arriva", True), ("magari funziona", True),
+    ("ho messo il terriccio nuovo, speriamo bene", False), ("ho cambiato la pompa", False),
+    ("la paura è il tema del terzo capitolo", False), ("ho comprato la speranza dei boschi, una rosa", False),
+]
+
+
 def three_faults() -> list[str]:
     bad = []
     for text, kind, outcome in SAME_KIND:
         got = better_kind({"kind": "stated", "outcome": "none"}, text)
         if (got["kind"], got["outcome"]) != (kind, outcome):
             bad.append(f"kind {got['kind']} {got['outcome']}, expected {kind} {outcome}: {text}")
+    bad += [f"hope {not want}, expected {want}: {text}" for text, want in HOPES if is_hope(text) != want]
     for text, want in SAME_FACT:
         if (key := corrected(text, SHELVES)) != want:
             bad.append(f"corrects {key}, expected {want}: {text}")
@@ -1364,7 +1378,7 @@ def main() -> None:
     if bad:
         raise SystemExit("\n".join(bad))
     bad = three_faults()
-    print(f"kinds, corrections and links, {len(SAME_KIND + SAME_FACT + SAME_STORY)} sentences: {'FAIL' if bad else 'PASS'}")
+    print(f"kinds, hopes, corrections and links, {len(SAME_KIND + HOPES + SAME_FACT + SAME_STORY)} sentences: {'FAIL' if bad else 'PASS'}")
     if bad:
         raise SystemExit("\n".join(bad))
     if args.check:
