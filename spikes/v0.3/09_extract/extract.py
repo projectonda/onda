@@ -516,9 +516,11 @@ def words(text: str) -> str:
 
     plain = unicodedata.normalize("NFKD", text.lower())
     plain = "".join(c for c in plain if not unicodedata.combining(c))
-    return " ".join(re.findall(r"\w+", plain))
+    return " ".join(CHAT.get(w, w) for w in re.findall(r"\w+", plain))
 
 
+# As written in a chat. Without "nn" no correction in a hurry was recognised.
+CHAT = {"nn": "non", "x": "per", "cmq": "comunque", "sn": "sono"}
 # A sentence made only of these names no thing: a greeting, a thank-you, "got
 # it, I'll think about it". Read alone in a month it would say nothing.
 FILLERS = set(
@@ -608,7 +610,10 @@ def sentences(message: str, pasted: list[str] | None = None) -> list[tuple[str, 
         if not part:
             continue
         request = is_request(own)
-        useful = not (material or request or own.endswith("?") or set(words(own).split()) <= FILLERS)
+        useful = not (material or request or own.endswith("?") or set(words(own).split()) <= FILLERS or is_hope(own))
+        # "Look what I found on a forum" only presents the text that follows.
+        if hidden[end:].lstrip().startswith("_") and "http" not in own and not REMEMBER.search(words(own)):
+            useful = False
         # Somebody else's words inside a sentence: only a source with its address,
         # which is the case of a report on a page. One quoted word is a name.
         if len(words(part).split()) - len(words(own).split()) > 1 and "http" not in own:
@@ -681,7 +686,25 @@ def named_project(sentence: str) -> str | None:
     return found[0] if len(found) == 1 else None
 
 
-CORRECTS = re.compile(r"\b(sbagliat\w+|anzi|in realta|corregg\w+|non piu|ho cambiato idea)\b")
+CORRECTS = re.compile(
+    r"\b(sbagliat\w+|anzi|in realta|corregg\w+|non piu|ho cambiato idea|ripensato|"
+    r"(letto|contato|pesato|misurato|scritto|capito) male|ricontat\w|ricontrollat\w|rimisurat\w)\b"
+)
+# Hopes and fears are not facts (Leonardo, 2026-12-25). Only as the beginning:
+# "I put in the new soil, let's hope" is a fact.
+HOPE = re.compile(r"(spero|speriamo|temo|temiamo|ho paura|abbiamo paura|incroci(o|amo) le dita|magari|chissa)\b")
+
+
+def is_hope(text: str) -> bool:
+    said = words(text).split()
+    # One word at a time: "ho" is a filler, but "ho paura" is not.
+    while said:
+        if HOPE.match(" ".join(said)):
+            return True
+        if said[0] not in FILLERS | {"mah", "boh", "pero"}:
+            return False
+        said = said[1:]
+    return False
 
 
 THEREFORE = re.compile(r"\b(allora|quindi|percio|cosi)\b")
@@ -700,7 +723,7 @@ for _name, _ten in TENS.items():
     for _unit, _n in (UNITS | dict(uno=1, sei=6)).items():
         NUMBERS[(_name[:-1] if _unit in ("uno", "otto") else _name) + _unit] = _ten + _n
 # "84, non 120", "10 invece di 12": the value that was wrong.
-WRONG_VALUE = re.compile(r"\b(?:non|invece di|invece che|al posto di)(?: [a-z]{1,5})? (\d+)\b")
+WRONG_VALUE = re.compile(r"\b(?:non|mica|invece di|invece che|al posto di)(?: (?!ma\b|solo\b)[a-z]+){0,2} (\d+)\b")
 
 
 def with_digits(text: str) -> str:
@@ -723,8 +746,9 @@ def corrected(quote: str, known: dict[str, str]) -> str | None:
     if not phrase and not wrong:
         return None
     fits: dict[str, tuple[bool, int]] = {}
+    names = {w for name, _ in PROJECTS for w in stems(name)}  # two entries of a project share its name
     for key, text in known.items():
-        same, value = len(stems(quote) & stems(text)), bool(wrong & numbers(text))
+        same, value = len(stems(quote) & stems(text) - names), bool(wrong & numbers(text))
         # Another number for the same thing: one word is enough to name it.
         changed = bool(numbers(quote) - numbers(text)) and bool(numbers(text) - numbers(quote))
         if (value and (same or phrase)) or (phrase and (same >= 2 or (same and changed))):
@@ -806,7 +830,10 @@ def run_case(model: str, case: dict[str, Any], ctx: int) -> dict[str, Any]:
         out["broken"] = True
         return out
     seen: set[str] = set()
-    known = {f"V{i}": text for i, (_, kind, text) in enumerate(case["old"], 1) if kind != "web"}
+    known = {
+        f"V{i}": text for i, (_, kind, text) in enumerate(case["old"], 1)
+        if kind != "web" and f"V{i}" not in case.get("superseded", ())
+    }
     for key, (sentence, message) in found.items():
         e = judged[key]
         # "Remember that" counts only in the owner's own words.
@@ -815,6 +842,9 @@ def run_case(model: str, case: dict[str, Any], ctx: int) -> dict[str, Any]:
             if not asked_to:
                 continue
             e = {**e, "kind": "stated", "outcome": "none"}  # the owner decides, not the model
+        # "The camera has a loud hiss": without an outcome it is a fact, not lost.
+        if isinstance(e, dict) and e.get("kind") == "tried" and e.get("outcome") == "none":
+            e = {**e, "kind": "stated"}
         # A sentence with an address reports what is there: never "stated". With
         # somebody else's words in it, never a try or a decision either.
         quotes_others = bool(QUOTED.search(sentence)) or any(t in sentence for t in case.get("pasted", []))
@@ -1043,12 +1073,21 @@ SAME_STORY = [  # with the words of the project "Documentario" only
 ]
 
 
+HOPES = [  # sentence, is it only a hope or a fear?
+    ("ho paura che si rompa", True), ("e niente, speriamo bene", True), ("ma temo sia tardi", True),
+    ("mah, spero che l'audio regga", True), ("boh chissà se arriva", True), ("magari funziona", True),
+    ("ho messo il terriccio nuovo, speriamo bene", False), ("ho cambiato la pompa", False),
+    ("la paura è il tema del terzo capitolo", False), ("ho comprato la speranza dei boschi, una rosa", False),
+]
+
+
 def three_faults() -> list[str]:
     bad = []
     for text, kind, outcome in SAME_KIND:
         got = better_kind({"kind": "stated", "outcome": "none"}, text)
         if (got["kind"], got["outcome"]) != (kind, outcome):
             bad.append(f"kind {got['kind']} {got['outcome']}, expected {kind} {outcome}: {text}")
+    bad += [f"hope {not want}, expected {want}: {text}" for text, want in HOPES if is_hope(text) != want]
     for text, want in SAME_FACT:
         if (key := corrected(text, SHELVES)) != want:
             bad.append(f"corrects {key}, expected {want}: {text}")
@@ -1240,8 +1279,9 @@ def run_own(path: Path, model: str, ctx: int, folder: Path, check: bool) -> None
         data = {"test": test, "got": []}
     loaded(model, ctx)
     old: list[tuple[str, str, str]] = []
+    superseded: set[str] = set()
     for i, case in enumerate(cases):
-        case["old"] = list(old)
+        case["old"], case["superseded"] = list(old), sorted(superseded)
         if i == len(data["got"]):
             print(f"  {case['name']} di {len(cases)} ...", end=" ", flush=True)
             result = run_case(model, case, ctx)
@@ -1250,10 +1290,11 @@ def run_own(path: Path, model: str, ctx: int, folder: Path, check: bool) -> None
             saved.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
             print(f"{sum(c['seconds'] for c in result['calls']):.0f} s", flush=True)
         r = data["got"][i]
-        # A corrected entry is no longer a fact: nothing new is linked to it.
-        gone = {b for _, b, kind in r["links"] if kind == "contradicts"}
-        old = [x for n, x in enumerate(old, 1) if f"V{n}" not in gone]
-        old += [(e["project"], e["kind"], e["idea"]) for e in r["kept"] if e["key"] not in gone]
+        # Nothing leaves the memory because of a correction: both stay, with their
+        # date, and the latest counts. A later correction looks at that one.
+        place = {e["key"]: f"V{len(old) + n}" for n, e in enumerate(r["kept"], 1)}
+        superseded |= {place.get(b, b) for _, b, kind in r["links"] if kind == "contradicts"}
+        old += [(e["project"], e["kind"], e["idea"]) for e in r["kept"]]
     short, full = own_report(cases, data["got"])
     short = f"{model} | {platform.system()} {platform.machine()} | num_ctx {ctx}\n{short}\n"
     (folder / "onda-m3-mie-riassunto.txt").write_text(short, encoding="utf-8")
@@ -1337,7 +1378,7 @@ def main() -> None:
     if bad:
         raise SystemExit("\n".join(bad))
     bad = three_faults()
-    print(f"kinds, corrections and links, {len(SAME_KIND + SAME_FACT + SAME_STORY)} sentences: {'FAIL' if bad else 'PASS'}")
+    print(f"kinds, hopes, corrections and links, {len(SAME_KIND + HOPES + SAME_FACT + SAME_STORY)} sentences: {'FAIL' if bad else 'PASS'}")
     if bad:
         raise SystemExit("\n".join(bad))
     if args.check:
