@@ -34,7 +34,11 @@ entry that talks about removing existing behavior should be very rare.
 
 ### Changed
 
-* **Version is now `0.3.0.dev2`**, for the third pre-release.
+* **Version is now `0.3.0.dev3`**, for the fourth pre-release.
+* **`onda info` says if the network is on** (`network`: "off: reachable from this
+  computer only, not announced"). The `enable_internet`, `enable_lan`, ... flags
+  are shown only in transport mode `v2`, the only one that reads them: in `v1`
+  they said `true` and opened nothing.
 * **Installer and page: go on from the phone with a QR code**
   (`docs/install.md`): in the terminal and on the page, with the setup code
   only until the setup is completed; installer messages in Italian on an
