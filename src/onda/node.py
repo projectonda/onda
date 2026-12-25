@@ -663,10 +663,31 @@ class Node:
                 "ollama_model": self.settings.ollama_model,
                 "enable_mdns": self.settings.enable_mdns,
                 "enable_encryption": self.settings.enable_encryption,
-                "enable_internet": self.settings.enable_internet,
-                "enable_lan": self.settings.enable_lan,
-                "enable_bluetooth": self.settings.enable_bluetooth,
-                "enable_wifi_direct": self.settings.enable_wifi_direct,
-                "enable_proximity": self.settings.enable_proximity,
+                # Only the v2 stack reads these. Their defaults are "true": shown
+                # here in v1 they looked like an open network.
+                **(self._v2_flags() if self.settings.transport_mode == "v2" else {}),
             },
+            "network": self._network(),
         }
+
+    def _v2_flags(self) -> dict[str, bool]:
+        return {
+            "enable_internet": self.settings.enable_internet,
+            "enable_lan": self.settings.enable_lan,
+            "enable_bluetooth": self.settings.enable_bluetooth,
+            "enable_wifi_direct": self.settings.enable_wifi_direct,
+            "enable_proximity": self.settings.enable_proximity,
+        }
+
+    def _network(self) -> str:
+        """Can other nodes reach this one? In words, for who reads `onda info`."""
+
+        s = self.settings
+        if s.transport_mode == "v2":
+            on = [name.removeprefix("enable_") for name, value in self._v2_flags().items() if value]
+            return f"on: transports {', '.join(on)}" if on else "off: no transport enabled"
+        here = s.host == "localhost" or s.host.startswith("127.") or s.host == "::1"
+        if here and not s.enable_mdns:
+            return "off: reachable from this computer only, not announced"
+        reach = "this computer only" if here else f"{s.host}:{s.port}"
+        return f"on: reachable at {reach}" + (", announced on the local network" if s.enable_mdns else "")

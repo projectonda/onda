@@ -10,10 +10,12 @@ What it does, where things are, how to update: [docs/install.md](https://github.
 
 ### New in this one
 
-- **Your projects** and **What I know about you**, in the menu of the conversation: entries written, corrected and deleted by hand.
-- **The chat uses them**, and shows which project it is reading. How well a real model does it has not been tried yet: this is what this release is for.
-- **Conversations are kept on disk**, on your computer only, until you delete them.
-- `memory.sqlite` gets new tables at the first start. Older versions still open it.
+- **"Remember" button** under each of your messages: it saves that message, as it is, in the project of the conversation, without asking the model. Pasted or quoted text is refused, unless its web address is there too: then it is saved as a source.
+- `onda info` says clearly that the network between nodes is off.
+- `memory.sqlite` gets a new column at the first start. Older versions still open it.
+
+From the previous one: **Your projects**, **What I know about you**, a chat that uses them, and conversations kept on your computer until you delete them.
+
 - Not there yet: memory that writes itself after a conversation.
 
 ### What was tested

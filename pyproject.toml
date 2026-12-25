@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "onda"
-version = "0.3.0.dev2"  # keep equal to onda.__version__ (tested)
+version = "0.3.0.dev3"  # keep equal to onda.__version__ (tested)
 description = "Onda — peer-to-peer protocol for personal AIs (reference implementation)"
 readme = "README.md"
 license = { text = "Apache-2.0" }
