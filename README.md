@@ -23,7 +23,7 @@ Onda is the **reference implementation**, in Python. It is intentionally readabl
 
 See [`CHANGELOG.md`](CHANGELOG.md) and [`docs/network-architecture.md`](docs/network-architecture.md) for the full v0.2 details.
 
-**v0.3** (in development, not released): see the [Roadmap](#roadmap) and the `[Unreleased]` section of [`CHANGELOG.md`](CHANGELOG.md). The Debian package is not yet verified on hardware ([#13](https://github.com/projectonda/onda/issues/13)); that verification blocks the v0.3.0 release.
+**v0.3** (in development, not released): see the [Roadmap](#roadmap) and the `[Unreleased]` section of [`CHANGELOG.md`](CHANGELOG.md). The Debian package is verified on hardware, an Intel N150 with Debian 13 ([#13](https://github.com/projectonda/onda/issues/13)).
 
 ## What you get in v0.1
 

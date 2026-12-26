@@ -86,6 +86,10 @@ entry that talks about removing existing behavior should be very rare.
 
 ### Fixed
 
+* **Chat: the line with the answer time was cut** on a phone, under "Write to
+  Onda" (`src/onda/web/static/`): now it is part of that box.
+* **Installer on Linux:** it no longer says that Onda runs only while you are
+  logged in, when `loginctl enable-linger` is already on.
 * **`make deb` failed on a clean machine** (`packaging/deb/build.sh`): the list of
   packages for `BUILD-MANIFEST` was asked of a `pip` that already pointed to
   `/opt/onda`, which exists only where the package is installed.
@@ -197,7 +201,7 @@ entry that talks about removing existing behavior should be very rare.
   (`0640 root:onda`), hardened `onda.service` logging to journald.
   `apt remove` and `apt purge` keep `/var/lib/onda`. LLM runtime not
   included. `scripts/verify_deb.sh` checks the 11 M1 criteria over SSH.
-  **Not yet verified on hardware (see #13).** Static packaging tests run on
+  **Verified on hardware** on 2026-12-26, 11 of 11 (#13). Static packaging tests run on
   every dev machine. No change to `src/`.
 * **Golden wire tests** (`tests/test_golden_envelopes.py`,
   `tests/golden/`): three envelopes (TaskRequest, TaskResponse, encrypted
