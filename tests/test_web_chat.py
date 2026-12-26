@@ -758,3 +758,9 @@ def test_page_has_the_chat_and_its_texts() -> None:
     ):
         assert f"err.{code}" in texts["it"] and f"err.{code}" in texts["en"]
     assert not re.search(r"prossimo aggiornamento|coming update", json.dumps(texts))
+
+
+def test_the_status_line_is_where_the_form_cannot_cover_it() -> None:
+    html = load_static()["index.html"].decode()
+    form = html[html.index('id="chat-form"') :]
+    assert 'id="chat-status"' in form[: form.index("</form>")]

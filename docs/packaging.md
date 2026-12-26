@@ -1,8 +1,8 @@
 # Debian package and system service (v0.3 M1)
 
-Status: code complete; **not yet verified on hardware (see #13)**. The
-target is the N150 (Debian 13 installed by the owner, reached over SSH). Until `scripts/verify_deb.sh`
-has run there, nothing in this document counts as verified on real hardware.
+Status: **verified on hardware** (Leonardo, 2026-12-26): `scripts/verify_deb.sh`
+gives PASS, 11 of 11, on the N150 with Debian 13.8, with the package built there
+from commit `888c198` (#13, closed).
 
 ## What the package installs
 

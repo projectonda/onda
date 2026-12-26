@@ -312,6 +312,16 @@ def remove_service(paths: Paths) -> None:
         _call("systemctl", "--user", "daemon-reload")
 
 
+def _stays_on() -> bool:
+    """Linux: do the owner's services run also when nobody is logged in?"""
+
+    try:
+        asked = _call("loginctl", "show-user", str(os.getuid()), "--property=Linger", "--value")
+    except OSError:  # no loginctl
+        return False
+    return asked.returncode == 0 and asked.stdout.strip() == "yes"
+
+
 def log_hint(paths: Paths) -> str:
     if paths.platform == "darwin":
         return f"tail -n 50 {_sh_quote(paths.log_file)}"
@@ -521,7 +531,7 @@ def _report(paths: Paths, *, open_page: bool, say: Callable[[str], None]) -> Non
     if code is not None:
         say(tr(f"Setup code: {code}", f"Codice di setup: {code}"))
     say(tr(f"Your identity: {identity.did}", f"La tua identità: {identity.did}"))
-    if paths.platform != "darwin":
+    if paths.platform != "darwin" and not _stays_on():
         say(
             tr(
                 "Onda runs while you are logged in. To keep it on: loginctl enable-linger",

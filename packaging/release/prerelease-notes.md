@@ -20,8 +20,8 @@ From the previous ones: the **"Remember" button** under each of your messages, *
 
 - These same files, by the automatic test, on Linux x86_64, Linux ARM, Intel Mac and Apple Silicon: install, first answer in chat, update, uninstall. The test uses a fake Ollama.
 - By hand, with an earlier pre-release: from the command to the first answer in 2 minutes and 7 seconds, on an Intel Mac with `qwen2.5:3b`; the QR code with a real iPhone, once the setup was done.
-- By hand, with the previous pre-release, on a clean Debian 13.8 (Intel N150): 5 minutes and 11 seconds, over the goal of 5; the QR code in the terminal could not be read.
-- **Not yet verified:** the new QR code with a real iPhone; the time on a clean Debian with this version. **On Apple Silicon only the automatic test has run:** nobody has tried it by hand yet.
+- By hand, with `v0.3.0.dev4`, on a clean Debian 13.8 (Intel N150, Wi-Fi): from the command to the first answer in 2 minutes and 48 seconds with `qwen2.5:3b`; the QR code with the setup code, read by a real iPhone from the macOS Terminal.
+- **On Apple Silicon only the automatic test has run:** nobody has tried it by hand yet.
 
 ### Checking the files
 

@@ -222,7 +222,8 @@ def test_phone_without_a_qr_code_gets_the_address(
     monkeypatch.setattr(li.phone, "terminal_qr", lambda text, below: None)
     text = finish(paths, version(paths, "a"), web_host="0.0.0.0")
     assert "Address: http://192.168.1.5:7466/\nSetup code: ABCD-EFGH\n" in text
-    assert "On your phone, open the address and type the code." in text and "QR" not in text
+    assert "On your phone, open the address and type the code." in text
+    assert "QR code" not in text  # not "QR": the random DID may contain it
 
 
 @pytest.mark.parametrize(("columns", "rows"), [(80, 24), (60, 100), (200, 40)])
@@ -261,6 +262,33 @@ def test_uninstall_command_can_be_typed_as_it_is(paths: li.Paths, service: Servi
     assert f"To remove it: {paths.command} uninstall" in text
     os.environ["PATH"] = f"/usr/bin:{paths.command.parent}"
     assert "To remove it: onda uninstall" in finish(paths, version(paths, "b"))
+
+
+@pytest.mark.parametrize(
+    ("answer", "code", "said"),
+    [("yes\n", 0, False), ("no\n", 0, True), ("", 1, True), (None, 0, True)],
+)
+def test_linger_is_suggested_only_when_it_is_off(
+    paths: li.Paths,
+    service: Service,
+    monkeypatch: pytest.MonkeyPatch,
+    answer: str | None,
+    code: int,
+    said: bool,
+) -> None:
+    asked: list[tuple[str, ...]] = []
+
+    def call(*cmd: str) -> subprocess.CompletedProcess[str]:
+        asked.append(cmd)
+        if answer is None:
+            raise FileNotFoundError(cmd[0])
+        return subprocess.CompletedProcess(cmd, code, answer, "")
+
+    monkeypatch.setattr(li, "_call", call)
+    text = finish(paths, version(paths, "a"))
+    assert asked == [("loginctl", "show-user", str(os.getuid()), "--property=Linger", "--value")]
+    assert ("while you are logged in" in text) is said
+    assert ("enable-linger" in text) is said
 
 
 def test_messages_in_italian(
