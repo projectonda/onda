@@ -97,7 +97,8 @@ install -D -m 0644 "$repo/LICENSE" "$stage/usr/share/doc/onda/copyright"
     echo "git_dirty: $(git -C "$repo" status --porcelain 2>/dev/null | grep -q . && echo yes || echo no)"
     echo "python: $("$venv_stage/bin/python" -VV | head -1)"
     echo "--- pip freeze"
-    "$venv_stage/bin/pip" --disable-pip-version-check freeze --all
+    # Not bin/pip: its first line already names /opt/onda, not there on a clean machine.
+    "$venv_stage/bin/python" -m pip --disable-pip-version-check freeze --all
 } > "$stage$prefix/BUILD-MANIFEST"
 chmod 0644 "$stage$prefix/BUILD-MANIFEST"
 

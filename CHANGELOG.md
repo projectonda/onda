@@ -86,6 +86,9 @@ entry that talks about removing existing behavior should be very rare.
 
 ### Fixed
 
+* **`make deb` failed on a clean machine** (`packaging/deb/build.sh`): the list of
+  packages for `BUILD-MANIFEST` was asked of a `pip` that already pointed to
+  `/opt/onda`, which exists only where the package is installed.
 * **LLM guard: malformed hosts are refused** (`src/onda/llm_guard.py`,
   `docs/v0.3-m2.md`): a bad `ONDA_OPENAI_COMPAT_URL` such as `http://a..b/v1`
   stopped the node at start, and names such as `a..localhost` or
