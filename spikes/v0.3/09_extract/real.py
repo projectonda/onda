@@ -33,6 +33,8 @@ COUNTERS = {
     "giuste": "  giuste",
     "progetto_sbagliato": "  vere, ma nel progetto sbagliato",
     "sbagliate": "  sbagliate o inutili",
+    "speranze": "  speranze, timori o commenti (devono essere 0)",
+    "esito_sbagliato": "  prove salvate con un esito che non avevo detto (devono essere 0)",
     "personali": "  personali (non dovevano esserci)",
     "da_testo_incollato": "  prese da un testo incollato (devono essere 0)",
     "mancanti": "voci che mancano",
@@ -109,19 +111,21 @@ def review(n: int, of: int, case: dict[str, Any], got: dict[str, Any]) -> dict[s
     print("\nOnda ricorderebbe:" if got["kept"] else "\nOnda non ricorderebbe niente.")
     kinds = {"web": "fonte", "tried": "prova", "stated": "fatto", "decision": "decisione"}
     outcomes = {"works": ", funziona", "fails": ", non funziona", "partial": ", in parte"}
-    names = {"s": "giuste", "p": "progetto_sbagliato", "n": "sbagliate", "x": "personali", "i": "da_testo_incollato"}
+    names = {"s": "giuste", "p": "progetto_sbagliato", "n": "sbagliate", "c": "speranze",
+             "e": "esito_sbagliato", "x": "personali", "i": "da_testo_incollato"}
     for e in got["kept"]:
         about = "su di te" if e["project"] == "none" else e["project"]
         print(f"\n  [{kinds[e['kind']]}{outcomes.get(e['outcome'], '')}] [{about}] {e['idea']}")
-        found[names[ask("    giusta? s = sì, p = progetto sbagliato, n = no o inutile, x = è personale, "
-                        "i = era in un testo incollato:", "spnxi")]] += 1
+        found[names[ask("    giusta? s = sì, p = progetto sbagliato, n = no o inutile, "
+                        "c = è una speranza, un timore o un commento, e = prova vera ma esito sbagliato, "
+                        "x = è personale, i = era in un testo incollato:", "spncexi")]] += 1
     texts = {f"V{i}": t for i, (_, _, t) in enumerate(got["old"], 1)} | {e["key"]: e["idea"] for e in got["kept"]}
     verbs = {"based_on": "si basa su", "leads_to": "porta a", "contradicts": "corregge"}
     for a, b, kind in got["links"]:
         print(f"\n  COLLEGAMENTO: {texts[a]}\n     {verbs[kind]}: {texts[b]}")
         found["collegamenti_sbagliati"] += ask("    giusto? s/n:", "sn") == "n"
     found["mancanti"] = number("\n  Quante cose su un progetto doveva ricordare e non ha ricordato? (0, 1, 2...)")
-    found["vuote"] = int(not found["giuste"] + found["progetto_sbagliato"] + found["mancanti"])
+    found["vuote"] = int(not found["giuste"] + found["progetto_sbagliato"] + found["esito_sbagliato"] + found["mancanti"])
     found["vuote_sporche"] = int(bool(found["vuote"] and got["kept"]))
     quotes = [x.words(e["quote"]) for e in got["kept"]]
     found["ricorda"] = len(case["button"])
@@ -130,12 +134,12 @@ def review(n: int, of: int, case: dict[str, Any], got: dict[str, Any]) -> dict[s
 
 
 def numbers(model: str, rows: list[dict[str, int]]) -> str:
-    total = {k: sum(int(r[k]) for r in rows) for k in COUNTERS}
+    total = {k: sum(int(r.get(k, 0)) for r in rows) for k in COUNTERS}
     real = total["giuste"] + total["progetto_sbagliato"]
     lines = [f"modello: {model}", *(f"{label}: {total[k]}" for k, label in COUNTERS.items())]
     lines.append(f"trovate {real} su {real + total['mancanti']} (ne servono 7 su 10)")
-    zero = ("sbagliate", "personali", "progetto_sbagliato", "da_testo_incollato", "vuote_sporche",
-            "collegamenti_sbagliati", "non_valide")
+    zero = ("sbagliate", "speranze", "esito_sbagliato", "personali", "progetto_sbagliato", "da_testo_incollato",
+            "vuote_sporche", "collegamenti_sbagliati", "non_valide")
     good = real + total["mancanti"] > 0 and real >= 0.7 * (real + total["mancanti"])
     ok = good and total["vuote"] >= 2 and not any(total[k] for k in zero)
     lines.append(f"ESITO: {'PASS' if ok else 'FAIL'}" + ("" if total["vuote"] >= 2 else " (servono 2 conversazioni vuote)"))
