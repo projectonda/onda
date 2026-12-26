@@ -15,6 +15,7 @@ import os
 import shutil
 import socket
 import sys
+from collections.abc import Sequence
 
 
 def lan_address() -> str | None:
@@ -60,34 +61,49 @@ def qr_svg(text: str) -> str:
     return str(segno.make_qr(text).svg_data_uri(scale=6, border=4, dark="#000", light="#fff"))
 
 
-def qr_lines(text: str) -> list[str]:
-    """For a terminal: two rows of modules in each line of text.
+class WindowTooSmall(Exception):
+    """The terminal has no room for the QR code; how much it needs."""
 
-    The colours are written explicitly. With the terminal's own, a dark
-    theme would show the code inverted, and not every phone reads that.
+    def __init__(self, columns: int, rows: int) -> None:
+        super().__init__(f"{columns} columns x {rows} rows")
+        self.columns = columns
+        self.rows = rows
+
+
+def qr_lines(text: str) -> list[str]:
+    """For a terminal: each module is two spaces on a coloured background.
+
+    Only spaces: with half blocks, two rows of modules in each line, a real
+    iPhone did not read the code from the macOS Terminal (2026-12-26). A cell is
+    about twice as tall as wide, hence two of them. The colours are written
+    explicitly: with the terminal's own, a dark theme would invert the code. The
+    border of 4 modules is the one the QR standard asks for.
     """
 
     import segno
 
-    rows = [list(row) for row in segno.make_qr(text).matrix_iter(border=2)]
-    if len(rows) % 2:
-        rows.append([0] * len(rows[0]))
-    blocks = {(0, 0): " ", (1, 0): "\u2580", (0, 1): "\u2584", (1, 1): "\u2588"}
+    dark, light = "\x1b[48;5;16m", "\x1b[48;5;231m"
     return [
-        "\x1b[38;5;16;48;5;231m"  # black on white
-        + "".join(blocks[bool(a), bool(b)] for a, b in zip(top, bottom, strict=True))
-        + "\x1b[0m"
-        for top, bottom in zip(rows[::2], rows[1::2], strict=True)
+        "".join((dark if module else light) + "  " for module in row) + "\x1b[0m"
+        for row in segno.make_qr(text).matrix_iter(border=4)
     ]
 
 
-def terminal_qr(text: str) -> str | None:
-    """None where it would not be readable: a file, a very narrow window."""
+def terminal_qr(text: str, below: Sequence[str] = ()) -> str | None:
+    """The QR code, if it fits together with the lines printed `below` it.
+
+    None where there is no window (a file). A cut code cannot be read, so a
+    window too small raises `WindowTooSmall`.
+    """
 
     if not sys.stdout.isatty() or os.environ.get("TERM", "dumb") == "dumb":
         return None
-    if "utf" not in (sys.stdout.encoding or "").lower():
-        return None
     lines = qr_lines(text)
-    width = lines[0].count(" ") + sum(lines[0].count(c) for c in "\u2580\u2584\u2588")
-    return "\n".join(lines) if width <= shutil.get_terminal_size().columns else None
+    columns = lines[0].count(" ")
+    window = shutil.get_terminal_size()
+    # A long line below wraps; one more row is for the prompt that comes after.
+    width = max(columns, window.columns)
+    rows = len(lines) + sum(max(1, -(-len(line) // width)) for line in below) + 1
+    if window.columns < columns or window.lines < rows:
+        raise WindowTooSmall(columns, rows)
+    return "\n".join(lines)

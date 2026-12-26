@@ -14,7 +14,10 @@ curl -fsSL https://github.com/projectonda/onda/releases/latest/download/install.
 It asks which model to use, if you have several, and whether the page should
 open from your phone too. Then the browser opens: choose a password and write
 the first message. If you said yes to the phone, the terminal and the page
-show a QR code: scan it and go on from there instead. The messages are in
+show a QR code: scan it and go on from there instead. In the terminal the QR code
+needs a window of about 74 columns by 42 rows, more than the usual 80 by 24:
+enlarge it before you start. Without it, type on the phone the address and the
+setup code shown in the last lines. The messages are in
 Italian when the system is, otherwise in English. No administrator password is ever asked: **do not use
 `sudo`.**
 
@@ -96,6 +99,12 @@ gh attestation verify install.sh --repo projectonda/onda
   do not send. `segno` draws it: pure Python, no dependencies. *Alternatives:*
   a JavaScript library (code to copy into the repository and keep updated), an
   online service (it would see the code).
+- *The QR code in the terminal* is made of spaces on a coloured background, two
+  for each module. Half blocks (two rows of modules in each line) take half the
+  height, but a real iPhone did not read them from the macOS Terminal
+  (2026-12-26): probably the space between the lines breaks them. *Alternatives:*
+  a smaller border (the standard asks for 4 modules), a cut code in a small window
+  (it cannot be read).
 - *Adding `~/.local/bin` to the PATH:* no, it would edit the owner's shell
   files. The last lines show the full path of the command when it is needed.
 - *Settings of the terminal (`ONDA_*` variables):* ignored by the installer.

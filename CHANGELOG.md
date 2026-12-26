@@ -34,7 +34,7 @@ entry that talks about removing existing behavior should be very rare.
 
 ### Changed
 
-* **Version is now `0.3.0.dev3`**, for the fourth pre-release.
+* **Version is now `0.3.0.dev4`**, for the fifth pre-release.
 * **`onda info` says if the network is on** (`network`: "off: reachable from this
   computer only, not announced"). The `enable_internet`, `enable_lan`, ... flags
   are shown only in transport mode `v2`, the only one that reads them: in `v1`
@@ -94,6 +94,12 @@ entry that talks about removing existing behavior should be very rare.
   stopped the node at start, and names such as `a..localhost` or
   `127.0.0.1%x` counted as loopback. Both are now blocked and logged. `idna`,
   already installed by httpx, is now a declared dependency.
+* **Installer: the QR code in the terminal could not be read** by a real iPhone
+  (`src/onda/phone.py`, `docs/install.md`): now it is drawn with spaces on a
+  coloured background only, with the border of the standard. It takes about
+  twice the height: in a window too small it is not shown, and the installer
+  says how large the window must be. Address and setup code are always right
+  under it.
 
 ### Added
 
