@@ -72,24 +72,51 @@ def test_page_url_without_a_network(monkeypatch: pytest.MonkeyPatch) -> None:
     assert phone.page_url("0.0.0.0", 7466) is None
 
 
+DARK, LIGHT = "\x1b[48;5;16m", "\x1b[48;5;231m"
+
+
 def test_terminal_shows_the_same_modules() -> None:
     text = phone.with_setup_code(ADDRESS, "ABCD-EFGH")
-    lines = [re.sub(r"\x1b\[[0-9;]*m", "", line) for line in phone.qr_lines(text)]
-    dark = {" ": (0, 0), "\u2580": (1, 0), "\u2584": (0, 1), "\u2588": (1, 1)}
-    shown = [[dark[c][half] for c in line] for line in lines for half in (0, 1)]
-    real = [[int(bool(m)) for m in row] for row in segno.make_qr(text).matrix_iter(border=2)]
-    assert shown[: len(real)] == real
-    assert not any(any(row) for row in shown[len(real) :])
+    shown = []
+    for line in phone.qr_lines(text):
+        assert line.endswith("\x1b[0m")
+        cells = re.findall(r"(\x1b\[[0-9;]*m)(.*?)(?=\x1b)", line)
+        # Nothing but the two backgrounds, and two spaces for each module.
+        assert "".join(c + s for c, s in cells) + "\x1b[0m" == line
+        assert {c for c, _ in cells} <= {DARK, LIGHT} and {s for _, s in cells} == {"  "}
+        shown.append([int(c == DARK) for c, _ in cells])
+    qr = segno.make_qr(text)
+    assert shown == [[int(bool(m)) for m in row] for row in qr.matrix_iter(border=4)]
+    # The border, checked without asking segno for it.
+    inside = [[int(bool(m)) for m in row] for row in qr.matrix_iter(border=0)]
+    assert [row[4:-4] for row in shown[4:-4]] == inside
+    assert not any(any(row) for row in shown[:4] + shown[-4:])
+    assert not any(any(row[:4] + row[-4:]) for row in shown)
 
 
-def test_no_qr_code_in_a_file_or_a_narrow_window(monkeypatch: pytest.MonkeyPatch) -> None:
+def window(monkeypatch: pytest.MonkeyPatch, columns: int, rows: int) -> None:
     monkeypatch.setenv("TERM", "xterm-256color")
-    monkeypatch.setattr(sys.stdout, "isatty", lambda: False, raising=False)
-    assert phone.terminal_qr(ADDRESS) is None
     monkeypatch.setattr(sys.stdout, "isatty", lambda: True, raising=False)
-    monkeypatch.setenv("COLUMNS", "80")
-    assert phone.terminal_qr(ADDRESS) is not None
-    monkeypatch.setenv("COLUMNS", "20")
+    monkeypatch.setenv("COLUMNS", str(columns))
+    monkeypatch.setenv("LINES", str(rows))
+
+
+def test_the_qr_code_is_shown_whole_or_not_at_all(monkeypatch: pytest.MonkeyPatch) -> None:
+    size = len(phone.qr_lines(ADDRESS))
+    # Two lines below, the second wraps once: three rows, and one for the prompt.
+    below = ["x", "x" * (2 * size + 1)]
+    window(monkeypatch, 2 * size, size + 4)
+    assert phone.terminal_qr(ADDRESS, below) == "\n".join(phone.qr_lines(ADDRESS))
+    for columns, rows in ((2 * size - 1, size + 4), (2 * size, size + 3)):
+        window(monkeypatch, columns, rows)
+        with pytest.raises(phone.WindowTooSmall) as small:
+            phone.terminal_qr(ADDRESS, below)
+        assert (small.value.columns, small.value.rows) == (2 * size, size + 4)
+
+
+def test_no_qr_code_in_a_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    window(monkeypatch, 200, 200)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: False, raising=False)
     assert phone.terminal_qr(ADDRESS) is None
 
 

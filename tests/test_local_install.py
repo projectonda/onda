@@ -194,10 +194,15 @@ def lan(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_phone_gets_a_qr_code_with_the_setup_code(
     paths: li.Paths, service: Service, lan: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(li.phone, "terminal_qr", lambda text: f"<{text}>")
+    monkeypatch.setattr(li.phone, "terminal_qr", lambda text, below: f"<{text}>")
     text = finish(paths, version(paths, "a"), web_host="0.0.0.0")
-    assert "<http://192.168.1.5:7466/#setup=ABCD-EFGH>" in text
-    assert "On your phone, scan the QR code (or open http://192.168.1.5:7466/)." in text
+    # Address and code right under it, for when it cannot be read.
+    assert (
+        "<http://192.168.1.5:7466/#setup=ABCD-EFGH>\n"
+        "Address: http://192.168.1.5:7466/\n"
+        "Setup code: ABCD-EFGH\n"
+        "On your phone, scan the QR code, or open the address and type the code.\n"
+    ) in text
 
     # Set up already: no code any more. And here the browser opens.
     monkeypatch.setattr(li, "_setup_code", lambda path: None)
@@ -205,7 +210,8 @@ def test_phone_gets_a_qr_code_with_the_setup_code(
     monkeypatch.setattr(li, "_open_browser", lambda _p, url: opened.append(url) or True)
     out: list[str] = []
     li.finish(paths, version(paths, "b"), say=out.append)
-    assert "<http://192.168.1.5:7466/>" in "\n".join(out)
+    assert "<http://192.168.1.5:7466/>\nAddress: http://192.168.1.5:7466/\n" in "\n".join(out)
+    assert "Setup code" not in "\n".join(out)
     assert "The browser has opened here; on your phone, scan the QR code" in "\n".join(out)
     assert opened == ["http://127.0.0.1:7466/"]
 
@@ -213,9 +219,35 @@ def test_phone_gets_a_qr_code_with_the_setup_code(
 def test_phone_without_a_qr_code_gets_the_address(
     paths: li.Paths, service: Service, lan: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(li.phone, "terminal_qr", lambda text: None)
+    monkeypatch.setattr(li.phone, "terminal_qr", lambda text, below: None)
     text = finish(paths, version(paths, "a"), web_host="0.0.0.0")
-    assert "On your phone, open http://192.168.1.5:7466/." in text
+    assert "Address: http://192.168.1.5:7466/\nSetup code: ABCD-EFGH\n" in text
+    assert "On your phone, open the address and type the code." in text and "QR" not in text
+
+
+@pytest.mark.parametrize(("columns", "rows"), [(80, 24), (60, 100), (200, 40)])
+def test_small_window_gets_address_and_code_instead_of_a_cut_qr_code(
+    paths: li.Paths,
+    service: Service,
+    lan: None,
+    monkeypatch: pytest.MonkeyPatch,
+    columns: int,
+    rows: int,
+) -> None:
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True, raising=False)
+    monkeypatch.setenv("TERM", "xterm-256color")
+    monkeypatch.setenv("COLUMNS", str(columns))
+    monkeypatch.setenv("LINES", str(rows))
+    text = finish(paths, version(paths, "a"), web_host="0.0.0.0")
+    assert "\x1b" not in text
+    assert "enlarge the window to at least 74 x 42 (columns x rows)" in text
+    assert "Address: http://192.168.1.5:7466/\nSetup code: ABCD-EFGH\n" in text
+
+    monkeypatch.setenv("COLUMNS", "74")
+    monkeypatch.setenv("LINES", "42")
+    text = finish(paths, version(paths, "b"), web_host="0.0.0.0")
+    assert "\x1b[48;5;16m" in text and "enlarge" not in text
+    assert "\x1b[0m\nAddress: http://192.168.1.5:7466/\nSetup code: ABCD-EFGH\n" in text
 
 
 def test_no_phone_when_only_this_computer(paths: li.Paths, service: Service, lan: None) -> None:
@@ -235,7 +267,7 @@ def test_messages_in_italian(
     paths: li.Paths, service: Service, lan: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(li, "system_language", lambda: "it")
-    monkeypatch.setattr(li.phone, "terminal_qr", lambda text: "<QR>")
+    monkeypatch.setattr(li.phone, "terminal_qr", lambda text, below: "<QR>")
     text = finish(paths, version(paths, "a"), web_host="0.0.0.0")
     assert "Onda è pronta" in text and "Codice di setup: ABCD-EFGH" in text
     assert "Dal telefono inquadra il QR" in text

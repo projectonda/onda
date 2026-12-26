@@ -549,23 +549,49 @@ def _report_phone(
         if opened:
             say(f"\n{here}.")
         return
-    qr = phone.terminal_qr(phone.with_setup_code(address, code))
-    if qr is not None:
-        say(f"\n{qr}")
-        act = tr("scan the QR code", "inquadra il QR")
-        other = tr(f" (or open {address})", f" (oppure apri {address})")
+    # Right under the QR code: enough to go on by hand if it cannot be read.
+    below = [tr(f"Address: {address}", f"Indirizzo: {address}")]
+    if code is not None:
+        below.append(tr(f"Setup code: {code}", f"Codice di setup: {code}"))
+        by_hand = tr("open the address and type the code", "apri l'indirizzo e scrivi il codice")
     else:
-        act, other = tr(f"open {address}", f"apri {address}"), ""
-    if opened:
-        say(tr(f"\n{here}; on your phone, {act}{other}.", f"\n{here}; dal telefono {act}{other}."))
-    else:
-        say(tr(f"\nOn your phone, {act}{other}.", f"\nDal telefono {act}{other}."))
-    say(
-        tr(
-            "The phone must be on the same network as this computer.",
-            "Il telefono deve essere sulla stessa rete di questo computer.",
+        by_hand = tr("open the address", "apri l'indirizzo")
+    scan = tr(f"scan the QR code, or {by_hand}", f"inquadra il QR, oppure {by_hand}")
+
+    def last(act: str) -> list[str]:
+        if opened:
+            go_on = tr(f"{here}; on your phone, {act}.", f"{here}; dal telefono {act}.")
+        else:
+            go_on = tr(f"On your phone, {act}.", f"Dal telefono {act}.")
+        return [
+            *below,
+            go_on,
+            tr(
+                "The phone must be on the same network as this computer.",
+                "Il telefono deve essere sulla stessa rete di questo computer.",
+            ),
+        ]
+
+    lines = last(scan)
+    try:
+        qr = phone.terminal_qr(phone.with_setup_code(address, code), lines)
+    except phone.WindowTooSmall as small:
+        lines = last(by_hand)
+        size = f"{small.columns} x {small.rows}"
+        say(
+            tr(
+                f"\nThis window is too small for the QR code. To see it, enlarge the window "
+                f"to at least {size} (columns x rows) and run the same command again.",
+                f"\nQuesta finestra è troppo piccola per il QR. Per vederlo, allarga la finestra "
+                f"ad almeno {size} (colonne x righe) e ripeti lo stesso comando.",
+            )
         )
-    )
+    else:
+        if qr is None:
+            lines = last(by_hand)
+        say(f"\n{qr}" if qr is not None else "")
+    for line in lines:
+        say(line)
 
 
 def _setup_code(socket_path: Path) -> str | None:

@@ -10,11 +10,9 @@ What it does, where things are, how to update: [docs/install.md](https://github.
 
 ### New in this one
 
-- **"Remember" button** under each of your messages: it saves that message, as it is, in the project of the conversation, without asking the model. Pasted or quoted text is refused, unless its web address is there too: then it is saved as a source.
-- `onda info` says clearly that the network between nodes is off.
-- `memory.sqlite` gets a new column at the first start. Older versions still open it.
+- **The QR code in the terminal is drawn in another way**: a real iPhone could not read the previous one. It is larger: enlarge the window to at least 74 columns by 42 rows before you start. In a smaller one the installer shows the address and the setup code to type instead.
 
-From the previous one: **Your projects**, **What I know about you**, a chat that uses them, and conversations kept on your computer until you delete them.
+From the previous ones: the **"Remember" button** under each of your messages, **Your projects**, **What I know about you**, a chat that uses them, and conversations kept on your computer until you delete them.
 
 - Not there yet: memory that writes itself after a conversation.
 
@@ -22,7 +20,8 @@ From the previous one: **Your projects**, **What I know about you**, a chat that
 
 - These same files, by the automatic test, on Linux x86_64, Linux ARM, Intel Mac and Apple Silicon: install, first answer in chat, update, uninstall. The test uses a fake Ollama.
 - By hand, with an earlier pre-release: from the command to the first answer in 2 minutes and 7 seconds, on an Intel Mac with `qwen2.5:3b`; the QR code with a real iPhone, once the setup was done.
-- **Not yet verified:** the same on a clean Debian; the QR code that also carries the setup code. **On Apple Silicon only the automatic test has run:** nobody has tried it by hand yet.
+- By hand, with the previous pre-release, on a clean Debian 13.8 (Intel N150): 5 minutes and 11 seconds, over the goal of 5; the QR code in the terminal could not be read.
+- **Not yet verified:** the new QR code with a real iPhone; the time on a clean Debian with this version. **On Apple Silicon only the automatic test has run:** nobody has tried it by hand yet.
 
 ### Checking the files
 
