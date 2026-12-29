@@ -68,6 +68,9 @@ The Piccione (v0.3; logged in, 503 when ONDA_PIGEON_ENABLED is off):
   POST /api/pigeon/questions              {did, subject, problem}: send a question
   POST /api/pigeon/questions/ID/decide    {choice: yes|no|later}: sends nothing
   POST /api/pigeon/questions/ID/forget    delete one that was sent, here only
+  POST /api/pigeon/questions/ID/preview   {text, outcome}: what would leave, to whom
+  POST /api/pigeon/questions/ID/answer    {text, outcome, date, to}: as in the preview; sends
+  POST /api/pigeon/answers/withdraw       {id}: no longer given; who has it is told
 
 Pages: GET / (the single page) and GET /static/<file> for a fixed list of
 files shipped in the package (no directory serving, no external resource).
@@ -659,6 +662,9 @@ def build_app(ctx: WebContext, *, allowed_hosts: frozenset[str] = frozenset()) -
         pigeon_route("/questions", "POST", lambda s, _p, d: s.ask(d)),
         pigeon_route("/questions/{id:int}/decide", "POST", lambda s, p, d: s.decide(p["id"], d)),
         pigeon_route("/questions/{id:int}/forget", "POST", lambda s, p, _d: s.forget_sent(p["id"])),
+        pigeon_route("/questions/{id:int}/preview", "POST", lambda s, p, d: s.preview(p["id"], d)),
+        pigeon_route("/questions/{id:int}/answer", "POST", lambda s, p, d: s.answer(p["id"], d)),
+        pigeon_route("/answers/withdraw", "POST", lambda s, _p, d: s.withdraw(d)),
         Route("/api/status", json_endpoint(status), methods=["GET"]),
         Route("/api/setup", json_endpoint(setup), methods=["POST"]),
         Route("/api/login", json_endpoint(login), methods=["POST"]),

@@ -33,12 +33,15 @@ from onda.node import Node
 from onda.pigeon import service as service_module
 from onda.pigeon.link import Link, Unreachable
 from onda.pigeon.messages import (
+    Answer,
     Code,
     Hello,
     Message,
     Pair,
     Paired,
     Question,
+    Trace,
+    Withdraw,
     question_key,
     split_addr,
     tidy,
@@ -51,6 +54,7 @@ from .test_web_chat import GOOD, _client, _login
 
 SUBJECT = "Ferrofluido"
 PROBLEM = "La goccia si attacca al vetro.\nCome si evita?"
+ANSWER = "Vetro lavato con acetone,\npoi sciacquato due volte."
 ID = "abcdefghijklmnop"
 
 
@@ -86,6 +90,17 @@ class Box:
         r = await self.http.get("/api/pigeon")
         assert r.status_code == 200, r.text
         return r.json()
+
+    async def answer(self, text: str = ANSWER, outcome: str = "solved") -> Any:
+        """Yes to the first question waiting, the preview, the confirmation."""
+
+        [q, *_] = (await self.state())["received"]
+        await self.post(f"/questions/{q['id']}/decide", choice="yes")
+        path = f"/questions/{q['id']}"
+        seen = await self.post(path + "/preview", text=text, outcome=outcome)
+        await self.post(path + "/answer", text=seen["text"], outcome=seen["outcome"],
+                        date=seen["date"], to=seen["to"])
+        return seen
 
     async def ask(self, to: Box, subject: str = SUBJECT, problem: str = PROBLEM) -> Any:
         did = to.node.identity.did
@@ -348,9 +363,255 @@ async def test_no_model_and_no_memory(home: Path, monkeypatch: pytest.MonkeyPatc
 
         before = [memory(a), memory(b)]
         await a.ask(b)
-        [q] = (await b.state())["received"]
-        await b.post(f"/questions/{q['id']}/decide", choice="yes")
+        await b.answer()
+        await a.ask(b)
+        await b.post("/answers/withdraw", id=(await b.state())["answers"][0]["id"])
         assert [memory(a), memory(b)] == before
+
+
+# ---- PASS of the milestone (CLAUDE.md, section (f)) ----------------------------------------
+
+
+@pytest.mark.trio
+async def test_pass_1_a_asks_b_says_yes_a_receives_the_signed_answer(home: Path) -> None:
+    async with _two(home) as (a, b):
+        await _pair(a, b)
+        await a.ask(b)
+        seen = await b.answer()
+        assert seen["to"] == ["Ada"]
+
+        [q] = (await a.state())["sent"]
+        # What arrived is what the preview showed, to the letter.
+        shown = {k: v for k, v in seen.items() if k not in ("id", "to")}
+        assert {k: q["answer"][k] for k in shown} == shown
+        assert (shown["subject"], shown["problem"], shown["text"]) == (SUBJECT, PROBLEM, ANSWER)
+        assert q["answer"]["withdrawn"] is False
+
+        # Both keep it, signed by the author.
+        [kept] = a.service.store.answers().values()
+        [mine] = b.service.store.traces()
+        assert kept.trace == mine and mine.author == b.node.identity.did and mine.verify()
+        state = await b.state()
+        assert state["received"] == []
+        assert state["answers"][0]["given"] == [{"peer": "Ada", "state": "sent"}]
+
+
+@pytest.mark.trio
+@pytest.mark.parametrize("choice", ["no", "later", None, "yes"])
+async def test_pass_2_without_the_confirmation_no_answer_leaves(home: Path, choice: str | None) -> None:
+    """Also after a yes, a draft and its preview: only the confirmation sends."""
+
+    async with _two(home) as (a, b):
+        await _pair(a, b)
+        await a.ask(b)
+        [q] = (await b.state())["received"]
+        path = f"/questions/{q['id']}"
+        if choice is not None:
+            await b.post(path + "/decide", choice=choice)
+        status = 200 if choice == "yes" else 404
+        await b.post(path + "/preview", status, text=ANSWER, outcome="solved")
+        if choice != "yes":
+            await b.post(path + "/answer", 404, text=ANSWER, outcome="solved", to=["Ada"])
+        await b.service.send_waiting(hello=True)
+        await a.ask(b)  # asking again does not help
+        assert [q["answer"] for q in (await a.state())["sent"]] == [None]
+        assert b.service.store.traces() == [] and b.service.store.given() == []
+
+
+@pytest.mark.trio
+async def test_pass_3_the_same_question_again_gets_the_trace_by_itself(home: Path) -> None:
+    async with _two(home) as (a, b), _running(_settings(home, "c")) as c:
+        await _pair(a, b)
+        await a.ask(b)
+        await b.answer()
+        [first] = (await a.state())["sent"]
+        await a.post(f"/questions/{first['id']}/forget")
+        assert (await a.state())["sent"] == []
+
+        await a.ask(b, SUBJECT.upper(), "  " + PROBLEM)
+        [again] = (await a.state())["sent"]
+        assert again["answer"]["text"] == ANSWER
+        assert (await b.state())["received"] == []
+
+        # Another paired node too, also one paired later.
+        code = (await b.post("/code", name="Bea"))["code"]
+        await c.post("/pair", name="Carlo", code=code)
+        await c.ask(b)
+        assert (await c.state())["sent"][0]["answer"]["text"] == ANSWER
+        state = await b.state()
+        assert state["received"] == []
+        assert [g["peer"] for g in state["answers"][0]["given"]] == ["Ada", "Carlo"]
+
+
+@pytest.mark.trio
+async def test_pass_4_after_the_withdrawal_the_trace_is_no_longer_given(home: Path) -> None:
+    async with _two(home) as (a, b):
+        await _pair(a, b)
+        await a.ask(b)
+        await b.answer()
+        [mine] = (await b.state())["answers"]
+        assert await b.post("/answers/withdraw", id=mine["id"]) == {"told": ["Ada"], "waiting": []}
+        await b.post("/answers/withdraw", 404, id=mine["id"])
+        assert ANSWER.splitlines()[0].encode() not in b.node.settings.pigeon_path.read_bytes()
+
+        # The copy stays, and says so.
+        [q] = (await a.state())["sent"]
+        assert q["answer"]["withdrawn"] is True and q["answer"]["text"] == ANSWER
+
+        await a.post(f"/questions/{q['id']}/forget")
+        await a.ask(b)
+        assert (await a.state())["sent"][0]["answer"] is None
+        # For the author it is a new question: they may write a better answer.
+        await b.answer("Meglio con l'alcol.", "workaround")
+        assert (await a.state())["sent"][0]["answer"]["text"] == "Meglio con l'alcol."
+
+
+@pytest.mark.trio
+async def test_pass_5_a_node_that_is_not_paired_gets_nothing(home: Path) -> None:
+    async with _two(home) as (a, b), _running(_settings(home, "c")) as c:
+        await _pair(a, b)
+        await a.ask(b)
+        await b.answer()
+        # C asks the question that has a trace, also while a code is open.
+        did = b.node.identity.did
+        message = Message.build(
+            c.node.identity, did, Question(id=ID, subject=SUBJECT, problem=PROBLEM, addrs=[])
+        )
+        for _ in range(2):
+            assert await c.service.link.exchange(did, b.service._addrs(), message) is None
+            await b.post("/code", name="Bea")
+        assert [g.peer for g in b.service.store.given()] == [a.node.identity.did]
+        assert (await b.state())["received"] == []
+
+
+# ---- Answers and traces ----------------------------------------------------------------------
+
+
+@pytest.mark.trio
+async def test_only_what_was_in_the_preview_leaves(home: Path) -> None:
+    async with _two(home) as (a, b):
+        await _pair(a, b)
+        await a.ask(b)
+        [q] = (await b.state())["received"]
+        path = f"/questions/{q['id']}"
+        await b.post(path + "/decide", choice="yes")
+        seen = await b.post(path + "/preview", text=" x\u202e \r\ny ", outcome="open")
+        assert seen["text"] == "x \ny"
+        for bad in ({"text": " x "}, {"to": []}, {"to": ["Ada", "Carlo"]}, {"to": None}, {"date": "2020-01-01"}):
+            body = {"text": "x", "outcome": "open", "date": seen["date"], "to": ["Ada"], **bad}
+            assert await b.post(path + "/answer", 409, **body) == {"error": "pigeon_preview"}
+        for bad in ({"text": ""}, {"text": "x" * 2001}, {"outcome": "maybe"}):
+            await b.post(path + "/preview", 400, **{"text": "x", "outcome": "open", **bad})
+        assert (await a.state())["sent"][0]["answer"] is None
+        # The owner can still change their mind.
+        await b.post(path + "/decide", choice="no")
+        await b.post(path + "/preview", 404, text="x", outcome="open")
+
+
+@pytest.mark.trio
+async def test_an_answer_goes_to_who_asked_the_same_except_after_a_no(home: Path) -> None:
+    async with (
+        _two(home) as (a, b),
+        _running(_settings(home, "c")) as c,
+        _running(_settings(home, "d")) as d,
+    ):
+        for box, name in ((a, "Ada"), (c, "Carlo"), (d, "Dora")):
+            code = (await b.post("/code", name="Bea"))["code"]
+            await box.post("/pair", name=name, code=code)
+            await box.ask(b)
+        of = {q["peer"]: q["id"] for q in (await b.state())["received"]}
+        await b.post(f"/questions/{of['Dora']}/decide", choice="no")
+        assert (await b.answer())["to"] == ["Ada", "Carlo"]
+        assert (await b.state())["received"] == []
+        for box in (a, c):
+            assert (await box.state())["sent"][0]["answer"]["text"] == ANSWER
+        await d.ask(b)
+        assert (await d.state())["sent"][0]["answer"] is None
+
+
+@pytest.mark.trio
+async def test_answer_and_withdrawal_wait_for_a_node_that_is_off(home: Path) -> None:
+    there = _settings(home, "a")
+    async with _running(_settings(home, "b")) as b:
+        async with _running(there) as a:
+            await _pair(a, b)
+            await a.ask(b)
+        await b.answer()
+        assert (await b.state())["answers"][0]["given"] == [{"peer": "Ada", "state": "unsent"}]
+
+        async with _running(there) as a:
+            await b.service.send_waiting()
+            assert (await a.state())["sent"][0]["answer"]["text"] == ANSWER
+
+        [mine] = (await b.state())["answers"]
+        assert await b.post("/answers/withdraw", id=mine["id"]) == {"told": [], "waiting": ["Ada"]}
+        async with _running(there) as a:
+            await b.service.send_waiting()
+            assert (await a.state())["sent"][0]["answer"]["withdrawn"] is True
+            assert b.service.store.given() == []
+
+
+@pytest.mark.trio
+async def test_a_failure_with_one_node_does_not_stop_the_others(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _two(home) as (a, b), _running(_settings(home, "c")) as c:
+        await _pair(a, b)
+        code = (await c.post("/code", name="Carlo"))["code"]
+        await a.post("/pair", name="Ada", code=code)
+        real = a.service._send_all
+
+        async def send_all(peer: Any) -> int:
+            if peer.did == b.node.identity.did:
+                raise RuntimeError("unexpected")
+            await trio.sleep(0.1)
+            return await real(peer)
+
+        a.service.store.ask(c.node.identity.did, ID, SUBJECT, PROBLEM)
+        monkeypatch.setattr(a.service, "_send_all", send_all)
+        await a.service.send_waiting()
+        assert len((await c.state())["received"]) == 1
+
+
+@pytest.mark.trio
+async def test_an_answer_nobody_asked_for_or_of_somebody_else_is_dropped(home: Path) -> None:
+    async with _two(home) as (a, b):
+        await _pair(a, b)
+        await a.ask(b)
+        eva = Identity.generate("eva")
+
+        def trace(author: Identity, signer: Identity, subject: str = SUBJECT) -> Trace:
+            return Trace(
+                id=ID, author=author.did, subject=subject, problem=PROBLEM,
+                outcome="solved", text="x", date="2026-12-29",
+            ).signed(signer)
+
+        me, did = b.node.identity, a.node.identity.did
+        good = trace(me, me)
+        bad = (trace(eva, eva), trace(me, eva), trace(me, me, "Altro"), good.model_copy(update={"text": "y"}))
+        for t in bad:
+            await b.service.link.exchange(did, a.service._addrs(), Message.build(me, did, Answer(trace=t)))
+        assert a.service.store.answers() == {}
+        await b.service.link.exchange(did, a.service._addrs(), Message.build(me, did, Answer(trace=good)))
+        assert len(a.service.store.answers()) == 1
+        # Only its author can withdraw it.
+        assert a.service.store.mark_withdrawn(eva.did, ID) is False
+        assert a.service.store.mark_withdrawn(me.did, ID) is True
+
+
+def test_a_file_of_the_first_version_is_updated(tmp_path: Path) -> None:
+    from onda.pigeon import store as store_module
+
+    path = tmp_path / "pigeon.sqlite"
+    with sqlite3.connect(path) as conn:
+        for statement in store_module._MIGRATE_0_TO_1:
+            conn.execute(statement)
+        conn.execute("PRAGMA user_version = 1")
+        conn.execute("INSERT INTO peers VALUES ('did:key:x', 'Ada', '[]', '2026-12-29')")
+    store = PigeonStore(path)
+    assert [p.name for p in store.peers()] == ["Ada"] and store.traces() == []
+    store.close()
+    PigeonStore(path).close()
 
 
 # ---- The link -------------------------------------------------------------------------
@@ -450,12 +711,18 @@ def test_the_format_is_pinned() -> None:
     a = Identity._from_seed(name="a", seed=bytes(range(32)))
     b = Identity._from_seed(name="b", seed=bytes(range(32, 64)))
     golden = json.loads((Path(__file__).parent / "golden" / "pigeon_v1.json").read_text("utf-8"))
-    bodies = [
+    bodies: list[Any] = [
         Pair(secret=ID, name="Ada", addrs=["192.168.1.7:7467"]),
         Paired(name="Béa", addrs=[]),
         Hello(addrs=["10.0.0.2:7467"]),
         Question(id=ID, subject=SUBJECT, problem=PROBLEM, addrs=["192.168.1.7:7467"]),
     ]
+    trace = Trace(
+        id=ID, author=a.did, subject=SUBJECT, problem=PROBLEM,
+        outcome="solved", text="Vetro lavato con acetone.", date="2026-12-29",
+    ).signed(a)
+    assert trace.verify() and not trace.model_copy(update={"outcome": "open"}).verify()
+    bodies += [Answer(trace=trace), Withdraw(id=ID)]
     lines = [Message.build(a, b.did, body).to_line().decode() for body in bodies]
     assert lines == golden["lines"]
     for line, body in zip(golden["lines"], bodies, strict=True):
@@ -533,6 +800,22 @@ def test_the_file_is_private_and_opens_again(tmp_path: Path) -> None:
     store.close()
 
 
+@pytest.mark.trio
+async def test_an_address_that_is_not_a_home_one_is_explained(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ident = Identity.load_or_create(name="a", path=home / "a" / "identity.json")
+    monkeypatch.setattr(Link, "running", property(lambda _: True))
+    for host, found in (("8.8.8.8", None), ("0.0.0.0", "8.8.8.8"), ("0.0.0.0", None)):
+        monkeypatch.setattr(service_module, "lan_address", lambda found=found: found)
+        service = PigeonService(_settings(home, "a", pigeon_host=host), ident)
+        service.store.add_peer("did:key:x", "Ada", ["10.0.0.1:1"])
+        await service.send_waiting(hello=True)  # nothing to say, and no error
+        with pytest.raises(service_module.PigeonError, match="pigeon_no_network"):
+            await service.new_code({"name": "Ada"})
+        service.close()
+
+
 def test_off_unless_asked_for(home: Path) -> None:
     fields = OndaSettings.model_fields
     assert fields["pigeon_enabled"].default is False
@@ -552,7 +835,8 @@ def test_off_unless_asked_for(home: Path) -> None:
 
 @pytest.mark.trio
 async def test_the_routes_need_the_login_and_the_piccione(home: Path) -> None:
-    routes = ["", "/code", "/pair", "/peers/remove", "/questions", "/questions/1/decide", "/questions/1/forget"]
+    routes = ["", "/code", "/pair", "/peers/remove", "/questions", "/questions/1/decide", "/questions/1/forget",
+              "/questions/1/preview", "/questions/1/answer", "/answers/withdraw"]
     for on, status in ((True, 401), (False, 503)):
         node = Node(_settings(home, f"n{on}", pigeon_enabled=on))
         assert node.web is not None
@@ -588,7 +872,8 @@ def test_the_page_has_its_texts() -> None:
     static = load_static()
     js = static["app.js"].decode()
     texts = json.loads(static["i18n.json"])["it"]
-    used = set(re.findall(r'"(pigeon\.[a-z_]+)"', js))
+    used = set(re.findall(r'"(pigeon\.[a-z_]+[a-z])"', js))
+    used |= {"pigeon.outcome_" + v for v in ("solved", "workaround", "open")}
     assert used and used <= set(texts), used - set(texts)
     source = (Path(service_module.__file__)).read_text("utf-8") + '"pigeon_unavailable"'
     codes = set(re.findall(r'"(pigeon_[a-z_]+)"', source))
