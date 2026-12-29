@@ -27,6 +27,7 @@ from pydantic import ValidationError
 
 import onda.pigeon
 from onda.config import OndaSettings
+from onda.crypto import sign_payload
 from onda.identity import Identity
 from onda.node import Node
 from onda.pigeon import service as service_module
@@ -368,6 +369,26 @@ async def test_a_message_of_another_node_is_not_accepted_from_this_one(home: Pat
         changed.body["subject"] = "Altro"
         for message in (forged, for_other, changed):
             assert await a.service.link.exchange(did, where, message) is None
+        assert (await b.state())["received"] == []
+
+
+@pytest.mark.trio
+async def test_a_bad_body_from_a_paired_node_is_dropped_in_silence(home: Path) -> None:
+    async with _two(home) as (a, b):
+        await _pair(a, b)
+        did = b.node.identity.did
+        good = {"id": ID, "subject": SUBJECT, "problem": PROBLEM, "addrs": []}
+        for kind, body in (
+            ("question", {**good, "subject": "x" * 121}),
+            ("question", {"id": ID}),
+            ("task", good),
+        ):
+            message = Message.build(a.node.identity, did, Question.model_validate(good))
+            message.kind, message.body = kind, body
+            signature = sign_payload(a.node.identity, message._signable())
+            message.signature = base64.b64encode(signature).decode()
+            # None: closed like any other. A failure would be `Unreachable`.
+            assert await a.service.link.exchange(did, b.service._addrs(), message) is None
         assert (await b.state())["received"] == []
 
 
