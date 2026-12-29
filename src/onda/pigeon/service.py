@@ -239,7 +239,7 @@ class PigeonService:
         try:
             reply = await self.link.exchange(peer.did, peer.addrs, self._message(peer.did, body))
         except Unreachable as exc:
-            log.info("pigeon.unreachable", to_did=peer.did, err=str(exc))
+            log.info("pigeon.unreachable", to_did=peer.did, addrs=peer.addrs, err=str(exc))
             return False
         try:
             return None if reply is None else reply.parsed()
@@ -400,13 +400,16 @@ class PigeonService:
         message = self._message(code.did, Pair(secret=code.secret, name=name, addrs=addrs))
         try:
             reply = await self.link.exchange(code.did, code.addrs, message)
-        except Unreachable:
+        except Unreachable as exc:
+            # The page can only say "it does not answer": the reason is here.
+            log.warning("pigeon.pair_failed", with_did=code.did, addrs=code.addrs, err=str(exc))
             raise PigeonError(502, "pigeon_unreachable") from None
         try:
             body = None if reply is None else reply.parsed()
         except ValueError:
             body = None
         if not isinstance(body, Paired):
+            log.warning("pigeon.pair_refused", with_did=code.did, addrs=code.addrs)
             raise PigeonError(409, "pigeon_code_refused")
         # The address that has just worked, not the one it declares.
         await self._work(self.store.add_peer, code.did, body.name, code.addrs)

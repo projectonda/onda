@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import base64
+import errno
 import json
 import re
 import shutil
@@ -24,14 +25,16 @@ import httpx
 import pytest
 import trio
 from pydantic import ValidationError
+from structlog.testing import capture_logs
 
 import onda.pigeon
 from onda.config import OndaSettings
 from onda.crypto import sign_payload
 from onda.identity import Identity
 from onda.node import Node
+from onda.pigeon import link as link_module
 from onda.pigeon import service as service_module
-from onda.pigeon.link import Link, Unreachable
+from onda.pigeon.link import Link, Unreachable, why
 from onda.pigeon.messages import (
     Answer,
     Code,
@@ -675,6 +678,66 @@ async def test_whoever_answers_must_have_the_key_in_the_code(home: Path) -> None
         code = Code(did=other, addrs=b.service._addrs(), secret=b.service._code.secret)
         await a.post("/pair", 502, name="Ada", code=code.to_text())
         assert (await a.state())["peers"] == [] and (await b.state())["peers"] == []
+
+
+async def _failed_pairing(a: Box, b: Box, status: int = 502, **change: Any) -> Any:
+    """What the log of `a` says after a pairing that does not succeed."""
+
+    await b.post("/code", name="Bea")
+    assert b.service._code is not None
+    secret = b.service._code.secret
+    fields = {"did": b.node.identity.did, "addrs": b.service._addrs(), "secret": secret, **change}
+    with capture_logs() as logs:
+        await a.post("/pair", status, name="Ada", code=Code(**fields).to_text())
+    assert secret not in repr(logs)
+    [line] = [x for x in logs if x["event"].startswith("pigeon.pair_")]
+    assert line["addrs"] == fields["addrs"] and line["with_did"] == fields["did"]
+    return line
+
+
+@pytest.mark.trio
+async def test_the_log_says_why_a_pairing_failed(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two real computers, 2026-12-29: the page said "does not answer" and the
+    log said nothing. Every kind of failure must be told from the others."""
+
+    monkeypatch.setattr(link_module, "DIAL_S", 1.5)
+    async with _two(home) as (a, b):
+        line = await _failed_pairing(a, b, addrs=[f"127.0.0.1:{_free_port()}"])
+        assert line["err"] == "connect: ConnectionRefusedError ECONNREFUSED"
+
+        line = await _failed_pairing(a, b, did=Identity.generate("other").did)
+        assert line["err"].startswith("connect: ") and "Errno" not in line["err"]
+        assert "ECONNREFUSED" not in line["err"] and "TooSlowError" not in line["err"]
+
+        [mute] = await trio.open_tcp_listeners(0, host="127.0.0.1")  # accepts, never speaks
+        port = mute.socket.getsockname()[1]
+        line = await _failed_pairing(a, b, addrs=[f"127.0.0.1:{port}"])
+        assert line["err"] == "connect: TooSlowError"
+        await mute.aclose()
+
+        line = await _failed_pairing(a, b, 409, secret="x" * 22)
+        assert line["event"] == "pigeon.pair_refused"
+
+        # What the system answers when it denies the network, wrapped as trio does.
+        async def denied(*_a: Any, **_kw: Any) -> None:
+            no = OSError(errno.EHOSTUNREACH, "No route to host")
+            raise OSError("all attempts failed") from ExceptionGroup("all attempts failed", [no])
+
+        await a.service.link._libp2p.disconnect(  # type: ignore[union-attr]  # it is running
+            link_module.peer_id_of(b.node.identity.did)
+        )
+        monkeypatch.setattr(trio, "open_tcp_stream", denied)
+        line = await _failed_pairing(a, b)
+        assert line["err"] == "connect: OSError EHOSTUNREACH"
+
+
+def test_why_does_not_repeat_texts_and_ends_with_a_loop() -> None:
+    a, b = ValueError("a secret"), OSError(errno.ENETUNREACH, "a secret")
+    a.__cause__, b.__cause__ = b, a
+    assert why(a) == ""  # no first cause: nothing to say, but it ends
+    assert why(ExceptionGroup("x", [ValueError("a secret"), ValueError("b")])) == "ValueError"
 
 
 @pytest.mark.trio

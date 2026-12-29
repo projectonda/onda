@@ -9,7 +9,8 @@ channel, before a single byte is read, and the stream is closed.
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Awaitable, Callable, Sequence
+import errno
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 
 import multiaddr
 import trio
@@ -37,7 +38,55 @@ MAX_CALLERS = 16  # at the same time; the others are turned away
 
 
 class Unreachable(Exception):
-    """The other node is off, or on another network. To be tried again."""
+    """The other node is off, or on another network. To be tried again.
+
+    Its text says at which step and why, for the log: see `why`.
+    """
+
+
+def why(exc: BaseException) -> str:
+    """The first causes, such as `ConnectionRefusedError ECONNREFUSED`.
+
+    trio and libp2p wrap the error of the system several times, and their texts
+    ("all attempts failed") are the same for a closed port and for a network
+    that macOS or a firewall denies. Only types and error codes: a text could
+    hold something that does not belong in a log.
+    """
+
+    found: list[str] = []
+    todo, seen = [exc], set[int]()
+    while todo:
+        e = todo.pop(0)
+        if id(e) in seen:
+            continue
+        seen.add(id(e))
+        if isinstance(e, trio.TooSlowError):  # below it, only how trio stops a task
+            found.append("TooSlowError")
+            continue
+        # `exceptions` in a group of Python, `errors` in the one of libp2p.
+        inner = [
+            x
+            for x in (*getattr(e, "exceptions", ()), *getattr(e, "errors", ()))
+            if isinstance(x, BaseException)
+        ]
+        before = e.__cause__ or (None if e.__suppress_context__ else e.__context__)
+        if before is not None:
+            inner.append(before)
+        if inner:
+            todo.extend(inner)
+            continue
+        code = e.errno if isinstance(e, OSError) else None
+        name = type(e).__name__
+        found.append(name if code is None else f"{name} {errno.errorcode.get(code, code)}")
+    return ", ".join(dict.fromkeys(found))
+
+
+@contextlib.contextmanager
+def _step(name: str) -> Iterator[None]:
+    try:
+        yield
+    except Exception as exc:
+        raise Unreachable(f"{name}: {why(exc)}") from exc
 
 
 def peer_id_of(did: str) -> PeerID:
@@ -156,14 +205,17 @@ class Link:
             raise Unreachable("the link is not running")
         try:
             return await self._exchange(self._libp2p, did, addrs, message)
-        except Exception:
+        except Exception as exc:
+            first = str(exc)
             # The connection kept from last time can be a dead one: a new one, once.
             with contextlib.suppress(Exception):
                 await self._libp2p.disconnect(peer_id_of(did))
         try:
             return await self._exchange(self._libp2p, did, addrs, message)
         except Exception as exc:
-            raise Unreachable(type(exc).__name__) from exc
+            again = str(exc)
+            text = first if first == again else f"{first}; again: {again}"
+            raise Unreachable(text) from exc
 
     async def _exchange(
         self, libp2p: IHost, did: str, addrs: Sequence[str], message: Message
@@ -172,12 +224,12 @@ class Link:
         where = [multiaddr.Multiaddr("/ip4/{}/tcp/{}".format(*split_addr(a))) for a in addrs]
         # Only where it is now: libp2p would also try, first, where it was.
         libp2p.get_peerstore().clear_addrs(peer_id)
-        with trio.fail_after(DIAL_S):
+        with _step("connect"), trio.fail_after(DIAL_S):
             await libp2p.connect(PeerInfo(peer_id, where))
-        with trio.fail_after(STREAM_S):
+        with _step("open"), trio.fail_after(STREAM_S):
             stream = await libp2p.new_stream(peer_id, [PROTOCOL])
         try:
-            with trio.fail_after(EXCHANGE_S):
+            with _step("exchange"), trio.fail_after(EXCHANGE_S):
                 await stream.write(message.to_line())
                 line = await _read_line(stream)
         finally:
@@ -185,7 +237,8 @@ class Link:
                 await stream.close()
         if not line:
             return None
-        reply = Message.from_line(line)
-        if reply.sender != did or reply.recipient != self.identity.did or not reply.verify():
-            raise ValueError("bad reply")
+        with _step("reply"):
+            reply = Message.from_line(line)
+            if reply.sender != did or reply.recipient != self.identity.did or not reply.verify():
+                raise ValueError("bad reply")
         return reply

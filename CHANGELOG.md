@@ -46,6 +46,9 @@ entry that talks about removing existing behavior should be very rare.
   its prompt, and the owner was not asked. Now it is dropped without a reply: no
   model, no memory. There is no setting to go back. `onda ask` still sends, and
   nodes of older versions still answer it; `onda recv` is always empty.
+* **Piccione: the log says why a node was not reached** (`pigeon.pair_failed`,
+  `pigeon.pair_refused`, `pigeon.unreachable`; `docs/v0.3-pigeon.md`). A pairing
+  that failed left nothing in the log, and the other failures only a generic name.
 * **Version is now `0.3.0.dev5`**, for the sixth pre-release.
 * **`onda info` says if the network is on** (`network`: "off: reachable from this
   computer only, not announced"). The `enable_internet`, `enable_lan`, ... flags
