@@ -220,10 +220,11 @@ class Link:
     async def _exchange(
         self, libp2p: IHost, did: str, addrs: Sequence[str], message: Message
     ) -> Message | None:
-        peer_id = peer_id_of(did)
-        where = [multiaddr.Multiaddr("/ip4/{}/tcp/{}".format(*split_addr(a))) for a in addrs]
-        # Only where it is now: libp2p would also try, first, where it was.
-        libp2p.get_peerstore().clear_addrs(peer_id)
+        with _step("prepare"):
+            peer_id = peer_id_of(did)
+            where = [multiaddr.Multiaddr("/ip4/{}/tcp/{}".format(*split_addr(a))) for a in addrs]
+            # Only where it is now: libp2p would also try, first, where it was.
+            libp2p.get_peerstore().clear_addrs(peer_id)
         with _step("connect"), trio.fail_after(DIAL_S):
             await libp2p.connect(PeerInfo(peer_id, where))
         with _step("open"), trio.fail_after(STREAM_S):

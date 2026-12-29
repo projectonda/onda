@@ -760,6 +760,15 @@ async def test_the_log_says_why_a_question_did_not_get_there(home: Path) -> None
         assert SUBJECT not in repr(logs) and "goccia" not in repr(logs)
 
 
+@pytest.mark.trio
+async def test_no_text_of_an_error_goes_in_the_log(home: Path) -> None:
+    async with _two(home) as (a, b):
+        message = Message.build(a.node.identity, b.node.identity.did, Hello(addrs=[]))
+        with pytest.raises(Unreachable) as caught:
+            await a.service.link.exchange(b.node.identity.did, ["8.8.8.8:1"], message)
+        assert str(caught.value) == "prepare: ValueError"
+
+
 def test_why_of_a_reply_that_is_not_a_message() -> None:
     """`errors` is a method in pydantic, a list in the group of libp2p."""
 
