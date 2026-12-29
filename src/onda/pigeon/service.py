@@ -1,8 +1,9 @@
 """The rules of the Piccione: who may talk, what waits for the owner.
 
-Everything a peer can cause is in `_receive`: a question put in a list, or an
-address changed. Whatever leaves the node starts from a method called by the
-owner's page, or is a `Hello` (the address, to paired nodes only).
+Everything a peer can cause is in `_receive`: a question put in a list, an
+answer kept, an address changed. What leaves the node was written and sent, or
+confirmed, by the owner on the page; the exceptions are a `Hello` (the address)
+and a trace already confirmed, given again to a paired node that asks the same.
 """
 
 from __future__ import annotations
@@ -13,9 +14,10 @@ import secrets
 import sqlite3
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
-from typing import Any, TypeVar
+from datetime import date
+from typing import Any, Literal, TypeVar
 
 import trio
 from pydantic import ValidationError
@@ -26,9 +28,11 @@ from ..log import get_logger
 from ..phone import lan_address
 from .link import Link, Unreachable
 from .messages import (
+    MAX_ANSWER,
     MAX_NAME,
     MAX_PROBLEM,
     MAX_SUBJECT,
+    Answer,
     Body,
     Code,
     Hello,
@@ -36,6 +40,9 @@ from .messages import (
     Pair,
     Paired,
     Question,
+    Trace,
+    Withdraw,
+    question_key,
     split_addr,
     tidy,
 )
@@ -165,13 +172,28 @@ class PigeonService:
             await self._moved(did, body.addrs)
         if isinstance(body, Question):
             result = await self._work(self._store_question, did, body)
+            if isinstance(result, Trace):
+                log.info("pigeon.question", from_did=did, result="trace")
+                return self._message(did, Answer(trace=result))
             log.info("pigeon.question", from_did=did, result=result)
+        if isinstance(body, Answer):
+            await self._keep(did, body.trace)
+        if isinstance(body, Withdraw):
+            done = await self._work(self.store.mark_withdrawn, did, body.id)
+            log.info("pigeon.withdrawn", by_did=did, known=done)
         # The same silence whatever happened to it.
         return None
 
-    def _store_question(self, did: str, q: Question) -> str:
+    def _store_question(self, did: str, q: Question) -> str | Trace:
         limit = self.settings.pigeon_max_waiting
         return self.store.receive(did, q.id, q.subject, q.problem, limit=limit)
+
+    async def _keep(self, did: str, trace: Trace) -> None:
+        if trace.author != did or not trace.verify():
+            log.warning("pigeon.bad_trace", from_did=did)
+            return
+        kept = await self._work(self.store.keep_answer, did, trace)
+        log.info("pigeon.answer", from_did=did, kept=kept)
 
     async def _moved(self, did: str, addrs: list[str]) -> None:
         """A new address; loopback would be ours, not theirs."""
@@ -203,16 +225,30 @@ class PigeonService:
 
     async def _send(self, peer: Peer, q: StoredQuestion) -> bool:
         body = Question(id=q.qid, subject=q.subject, problem=q.problem, addrs=self._addrs())
+        reply = await self._tell(peer, body)
+        if reply is False:
+            return False
+        await self._work(self.store.mark_sent, q.id)
+        if isinstance(reply, Answer):  # answered before: it comes at once
+            await self._keep(peer.did, reply.trace)
+        return True
+
+    async def _tell(self, peer: Peer, body: Body) -> Body | None | Literal[False]:
+        """The reply; None without one; False if it did not get there."""
+
         try:
-            await self.link.exchange(peer.did, peer.addrs, self._message(peer.did, body))
+            reply = await self.link.exchange(peer.did, peer.addrs, self._message(peer.did, body))
         except Unreachable as exc:
             log.info("pigeon.unreachable", to_did=peer.did, err=str(exc))
             return False
-        await self._work(self.store.mark_sent, q.id)
-        return True
+        try:
+            return None if reply is None else reply.parsed()
+        except ValueError:
+            log.info("pigeon.bad_body", from_did=peer.did, kind="reply")
+            return None
 
     async def _rounds(self) -> None:
-        """Questions that did not get there, and our address from time to time.
+        """What did not get there, and our address from time to time.
 
         The address: a router gives a new one now and then. Whoever has moved
         tells the others. If both moved at the same time they must pair again.
@@ -227,20 +263,50 @@ class PigeonService:
             n += 1
             await trio.sleep(RETRY_S)
 
-    async def send_waiting(self, *, hello: bool = False) -> None:
+    async def send_waiting(self, *, hello: bool = False, only: Collection[str] | None = None) -> None:
+        """Every peer on its own: one that is off does not delay the others."""
+
         async with self._sending:
-            peers = {p.did: p for p in await self._work(self.store.peers)}
-            unsent = [q for q in await self._work(self.store.questions, "out") if q.state == "unsent"]
-            for did, peer in peers.items():
-                mine = [q for q in unsent if q.peer == did]
-                for q in mine:
-                    if not await self._send(peer, q):
-                        break  # it is off: not one timeout for each question
-                if hello and not mine and (addrs := self._addrs()):
-                    try:
-                        await self.link.exchange(did, peer.addrs, self._message(did, Hello(addrs=addrs)))
-                    except Unreachable:
-                        log.debug("pigeon.unreachable", to_did=did)
+            peers = await self._work(self.store.peers)
+            async with trio.open_nursery() as nursery:
+                for peer in peers:
+                    if only is None or peer.did in only:
+                        nursery.start_soon(self._send_to, peer, hello)
+
+    async def _send_to(self, peer: Peer, hello: bool) -> None:
+        try:
+            told = await self._send_all(peer)
+            if told == 0 and hello and (addrs := self._addrs()):
+                await self._tell(peer, Hello(addrs=addrs))
+        except sqlite3.Error as exc:
+            log.warning("pigeon.send_failed", to_did=peer.did, err=repr(exc))
+
+    async def _send_all(self, peer: Peer) -> int:
+        """How many were tried. The first that does not get there is the last:
+        the peer is off, and each one would wait as long."""
+
+        n = 0
+        given = [g for g in await self._work(self.store.given) if g.peer == peer.did]
+        # Withdrawals first: nobody should count on them a moment longer.
+        for g in given:
+            if g.state == "withdraw":
+                n += 1
+                if await self._tell(peer, Withdraw(id=g.trace_id)) is False:
+                    return n
+                await self._work(self.store.told_withdrawn, g.trace_id, peer.did)
+        traces = {t.id: t for t in await self._work(self.store.traces)}
+        for g in given:
+            if g.state == "unsent" and g.trace_id in traces:
+                n += 1
+                if await self._tell(peer, Answer(trace=traces[g.trace_id])) is False:
+                    return n
+                await self._work(self.store.mark_given, g.trace_id, peer.did)
+        for q in await self._work(self.store.questions, "out"):
+            if q.peer == peer.did and q.state == "unsent":
+                n += 1
+                if not await self._send(peer, q):
+                    return n
+        return n
 
     # ---- The owner's page ----------------------------------------------------------------
 
@@ -252,14 +318,22 @@ class PigeonService:
             raise PigeonError(409, "pigeon_no_network")
         return addrs
 
-    async def state(self) -> dict[str, Any]:
+    async def _names(self) -> dict[str, str]:
         peers = await self._work(self.store.peers)
         # Two nodes with the same name must not pass one for the other.
         same = Counter(p.name.casefold() for p in peers)
-        names = {
+        return {
             p.did: p.name if same[p.name.casefold()] == 1 else f"{p.name} (…{p.did[-6:]})"
             for p in peers
         }
+
+    async def state(self) -> dict[str, Any]:
+        names = await self._names()
+        peers = await self._work(self.store.peers)
+        traces = await self._work(self.store.traces)
+        given = await self._work(self.store.given)
+        answers = await self._work(self.store.answers)
+        answered = {question_key(t.subject, t.problem) for t in traces}
 
         def view(q: StoredQuestion) -> dict[str, Any]:
             return {
@@ -271,14 +345,36 @@ class PigeonService:
                 "created_at": q.created_at,
             }
 
+        def sent_view(q: StoredQuestion) -> dict[str, Any]:
+            a = answers.get(q.id)
+            answer = None if a is None else {**_trace_view(a.trace), "withdrawn": a.withdrawn}
+            return {**view(q), "answer": answer}
+
         received = await self._work(self.store.questions, "in")
         sent = await self._work(self.store.questions, "out")
         return {
             "running": self.link.running,
             "name": await self._work(self.store.my_name),
-            "peers": [{"did": p.did, "name": names[p.did], "paired_at": p.paired_at} for p in peers],
-            "received": [view(q) for q in received if q.state != "no"],
-            "sent": [view(q) for q in reversed(sent)],
+            "peers": [
+                {"did": p.did, "name": names.get(p.did, p.name), "paired_at": p.paired_at} for p in peers
+            ],
+            "received": [
+                view(q)
+                for q in received
+                if q.state != "no" and question_key(q.subject, q.problem) not in answered
+            ],
+            "sent": [sent_view(q) for q in reversed(sent)],
+            "answers": [
+                {
+                    **_trace_view(t),
+                    "given": [
+                        {"peer": names.get(g.peer, ""), "state": g.state}
+                        for g in given
+                        if g.trace_id == t.id
+                    ],
+                }
+                for t in traces
+            ],
         }
 
     async def new_code(self, data: dict[str, Any]) -> dict[str, Any]:
@@ -353,3 +449,70 @@ class PigeonService:
         if not await self._work(self.store.forget_sent, question_id):
             raise PigeonError(404, "not_there")
         return {"ok": True}
+
+    # ---- The answer --------------------------------------------------------------------------
+
+    def _draft(self, question: StoredQuestion, data: dict[str, Any]) -> Trace:
+        text = _text(data.get("text"), MAX_ANSWER, "pigeon_answer")
+        outcome = data.get("outcome")
+        if outcome not in ("solved", "workaround", "open"):
+            raise PigeonError(400, "pigeon_outcome")
+        return Trace(
+            id=secrets.token_urlsafe(16),
+            author=self.identity.did,
+            subject=question.subject,
+            problem=question.problem,
+            outcome=outcome,
+            text=text,
+            date=date.today().isoformat(),
+        )
+
+    async def _to_answer(self, question_id: int) -> tuple[StoredQuestion, list[str]]:
+        try:
+            return await self._work(self.store.to_answer, question_id)
+        except KeyError:
+            raise PigeonError(404, "not_there") from None
+
+    async def preview(self, question_id: int, data: dict[str, Any]) -> dict[str, Any]:
+        """Exactly what would leave, and to whom. Nothing is kept."""
+
+        question, peers = await self._to_answer(question_id)
+        names = await self._names()
+        view = _trace_view(self._draft(question, data))
+        return {**view, "to": [names.get(did, "") for did in peers]}
+
+    async def answer(self, question_id: int, data: dict[str, Any]) -> dict[str, Any]:
+        """The text must be the one that `preview` gave, to the letter, and `to`
+        the same peers: what leaves is what the owner has read."""
+
+        question, peers = await self._to_answer(question_id)
+        names = await self._names()
+        trace = self._draft(question, data)
+        if trace.text != data.get("text") or [names.get(did, "") for did in peers] != data.get("to"):
+            raise PigeonError(409, "pigeon_preview")
+        try:
+            to = await self._work(self.store.publish, question_id, trace.signed(self.identity))
+        except KeyError:
+            raise PigeonError(404, "not_there") from None
+        await self.send_waiting(only=to)
+        return {"ok": True}
+
+    async def withdraw(self, data: dict[str, Any]) -> dict[str, Any]:
+        """Never given again; who has it is told, now or when it is back on."""
+
+        trace_id = str(data.get("id"))
+        names = await self._names()
+        try:
+            to = await self._work(self.store.withdraw, trace_id)
+        except KeyError:
+            raise PigeonError(404, "not_there") from None
+        await self.send_waiting(only=to)
+        left = {g.peer for g in await self._work(self.store.given) if g.trace_id == trace_id}
+        return {
+            "told": [names.get(did, "") for did in to if did not in left],
+            "waiting": [names.get(did, "") for did in to if did in left],
+        }
+
+
+def _trace_view(t: Trace) -> dict[str, Any]:
+    return t.model_dump(exclude={"author", "signature"})

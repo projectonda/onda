@@ -31,6 +31,7 @@ log = get_logger(__name__)
 PROTOCOL = TProtocol("/onda/pigeon/1")
 MAX_LINE = 64 * 1024  # the longest question, with every character escaped, fits
 DIAL_S = 8.0
+STREAM_S = 2.0  # on a connection already open: longer means that it is dead
 EXCHANGE_S = 15.0
 MAX_CALLERS = 16  # at the same time; the others are turned away
 
@@ -173,6 +174,7 @@ class Link:
         libp2p.get_peerstore().clear_addrs(peer_id)
         with trio.fail_after(DIAL_S):
             await libp2p.connect(PeerInfo(peer_id, where))
+        with trio.fail_after(STREAM_S):
             stream = await libp2p.new_stream(peer_id, [PROTOCOL])
         try:
             with trio.fail_after(EXCHANGE_S):

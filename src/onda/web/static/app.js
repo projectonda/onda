@@ -908,15 +908,116 @@
       pigeonDo(b, "questions/" + q.id + "/decide", { choice });
     };
     const actions = card.lastChild;
-    if (q.state !== "yes") {
-      actions.append(button("pigeon.yes", "", choose("yes")), button("pigeon.no", "", choose("no")));
-    }
+    if (q.state === "yes") actions.append(button("pigeon.write", "primary", () => answerForm(card, q)));
+    else actions.append(button("pigeon.yes", "", choose("yes")));
+    actions.append(button("pigeon.no", "", choose("no")));
     if (q.state === "waiting") actions.append(button("pigeon.later", "", choose("later")));
     return card;
   }
 
+  // "How did it end?", then the exact text, then the confirmation.
+  function answerForm(card, q) {
+    const actions = card.querySelector(".actions");
+    const form = el("form", undefined, "stack");
+    const text = textField("", 2000, t("pigeon.how"));
+    const label = el("label");
+    label.append(el("span", t("pigeon.how")), text);
+    const pick = el("select");
+    for (const v of ["solved", "workaround", "open"]) {
+      const o = el("option", t("pigeon.outcome_" + v));
+      o.value = v;
+      pick.append(o);
+    }
+    const pickLabel = el("label");
+    pickLabel.append(el("span", t("pigeon.outcome")), pick);
+    const row = el("div", undefined, "row");
+    const close = () => {
+      form.remove();
+      actions.hidden = false;
+    };
+    row.append(button("memory.cancel", "", close), el("button", t("pigeon.preview"), "primary"));
+    form.append(label, pickLabel, row);
+    form.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      busy(row.lastChild, async () => {
+        const r = await api("POST", "/api/pigeon/questions/" + q.id + "/preview", {
+          text: text.value,
+          outcome: pick.value,
+        });
+        if (!r.ok) return showError(r.data);
+        showPreview(form, q, r.data);
+      });
+    });
+    actions.hidden = true;
+    card.append(form);
+    text.focus();
+  }
+
+  function showPreview(form, q, p) {
+    const box = el("div", undefined, "warning stack");
+    box.append(el("strong", t("pigeon.preview_title")), traceText(p));
+    box.append(el("p", t("pigeon.preview_to", { names: p.to.join(", ") })), el("p", t("pigeon.preview_stays")));
+    const row = el("div", undefined, "row");
+    row.append(
+      button("pigeon.edit", "", () => {
+        box.remove();
+        form.hidden = false;
+      }),
+      button("pigeon.confirm", "primary", (b) =>
+        pigeonDo(b, "questions/" + q.id + "/answer", { text: p.text, outcome: p.outcome, to: p.to })
+      )
+    );
+    box.append(row);
+    form.hidden = true;
+    form.after(box);
+    box.scrollIntoView({ block: "nearest" });
+  }
+
+  function traceText(a) {
+    const box = el("blockquote");
+    const line = (key, text) => box.append(el("small", t(key)), el("p", text));
+    line("pigeon.subject", a.subject);
+    line("pigeon.problem", a.problem);
+    line("pigeon.how", a.text);
+    box.append(el("small", t("pigeon.outcome_" + a.outcome) + " · " + day(a.date + "T12:00:00")));
+    return box;
+  }
+
+  function answerGiven(a) {
+    const card = el("article", undefined, "server entry");
+    card.append(traceText(a));
+    const names = (state_) => a.given.filter((g) => g.state === state_).map((g) => g.peer).join(", ");
+    if (names("sent")) card.append(el("small", t("pigeon.given", { names: names("sent") })));
+    if (names("unsent")) card.append(el("small", t("pigeon.not_given", { names: names("unsent") })));
+    const actions = el("div", undefined, "actions");
+    actions.append(
+      button("pigeon.withdraw", "danger", (b) => {
+        if (!window.confirm(t("pigeon.confirm_withdraw"))) return;
+        pigeonDo(b, "answers/withdraw", { id: a.id }, (r) => {
+          const text = [t("pigeon.withdrawn")];
+          if (r.told.length > 0) text.push(t("pigeon.told", { names: r.told.join(", ") }));
+          if (r.waiting.length > 0) text.push(t("pigeon.not_told", { names: r.waiting.join(", ") }));
+          $("#pigeon-note").textContent = text.join(" ");
+          $("#pigeon-note").hidden = false;
+          window.scrollTo(0, 0);
+        });
+      })
+    );
+    card.append(actions);
+    return card;
+  }
+
   function sentCard(q) {
-    const card = questionCard(q, q.state === "sent" ? "pigeon.state_sent" : "pigeon.state_unsent");
+    const waiting = q.answer ? null : "pigeon.state_sent";
+    const card = questionCard(q, q.state === "sent" ? waiting : "pigeon.state_unsent");
+    if (q.answer) {
+      const a = q.answer;
+      const box = el("blockquote");
+      const about = t("pigeon.outcome_" + a.outcome) + " · " + day(a.date + "T12:00:00");
+      box.append(el("small", t("pigeon.answered", { name: q.peer })), el("p", a.text), el("small", about));
+      if (a.withdrawn) box.append(el("small", t("pigeon.was_withdrawn")));
+      card.lastChild.before(box);
+    }
     card.lastChild.append(
       button("memory.delete", "danger", (b) => {
         if (window.confirm(t("pigeon.confirm_forget"))) pigeonDo(b, "questions/" + q.id + "/forget", {});
@@ -942,12 +1043,15 @@
     const { peers, received, sent } = r.data;
     if (state.screen !== "pigeon") {
       $("#pigeon-code-box").hidden = true;
+      $("#pigeon-note").hidden = true;
       $("#pigeon-new").open = peers.length === 0;
     }
     if (!$("#pigeon-name").value) $("#pigeon-name").value = r.data.name;
     $("#pigeon-stopped").hidden = r.data.running;
     $("#pigeon-empty").hidden = received.length > 0;
     $("#pigeon-received").replaceChildren(...received.map(receivedCard));
+    $("#pigeon-answers-box").hidden = r.data.answers.length === 0;
+    $("#pigeon-answers").replaceChildren(...r.data.answers.map(answerGiven));
     $("#pigeon-ask").hidden = peers.length === 0;
     const pick = $("#pigeon-ask-form").elements.did;
     const chosen = pick.value;
