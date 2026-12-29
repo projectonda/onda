@@ -1,7 +1,7 @@
 # Debian package and system service (v0.3 M1)
 
 Status: **verified on hardware** (Leonardo, 2026-12-26): `scripts/verify_deb.sh`
-gives PASS, 11 of 11, on the N150 with Debian 13.8, with the package built there
+gives PASS, 11 of 11, on the mini PC (Intel Core i3-7020U, 8 GB) with Debian 13.8, with the package built there
 from commit `888c198` (#13, closed).
 
 ## What the package installs
@@ -125,7 +125,7 @@ anywhere in the package. Native library dependencies of the wheels (e.g.
 Network access to PyPI is needed at build time, not at install time.
 
 Package version: `0.3.0~m1-1`, set in `packaging/deb/build.sh`
-(`--version`). The Python package inside says `0.3.0.dev5` until the v0.3.0
+(`--version`). The Python package inside says `0.3.0.dev6` until the v0.3.0
 release (`pyproject.toml` and `onda.__version__`).
 
 ## Verifying (M1 PASS)

@@ -23,7 +23,7 @@ Onda is the **reference implementation**, in Python. It is intentionally readabl
 
 See [`CHANGELOG.md`](CHANGELOG.md) and [`docs/network-architecture.md`](docs/network-architecture.md) for the full v0.2 details.
 
-**v0.3** (in development, not released): see the [Roadmap](#roadmap) and the `[Unreleased]` section of [`CHANGELOG.md`](CHANGELOG.md). The Debian package is verified on hardware, an Intel N150 with Debian 13 ([#13](https://github.com/projectonda/onda/issues/13)).
+**v0.3** (in development, not released): see the [Roadmap](#roadmap) and the `[Unreleased]` section of [`CHANGELOG.md`](CHANGELOG.md). The Debian package is verified on hardware, an Intel Core i3-7020U with Debian 13 ([#13](https://github.com/projectonda/onda/issues/13)).
 
 ## What you get in v0.1
 
@@ -231,7 +231,7 @@ The order changed in November 2026: Onda now aims to be useful to a single perso
 - **v0.5 — Sharded memory.** Memory encrypted on the device, split with erasure coding across trusted peers, key recoverable via Shamir secret sharing. No single node, nor all of them together without the key, can read it.
 - **v0.6+** — Offline transports (LAN, Bluetooth, LoRa via Meshtastic) building on the v0.2 prototypes, then federated learning and native mobile clients.
 
-Reference hardware: an Intel N150 mini PC with 16 GB of RAM.
+Reference hardware: an Intel Core i3-7020U mini PC with 8 GB of RAM.
 
 See [`CHANGELOG.md`](CHANGELOG.md) for what shipped and when.
 

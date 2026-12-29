@@ -52,7 +52,7 @@ entry that talks about removing existing behavior should be very rare.
 * **Piccione: the log says why a node was not reached** (`pigeon.pair_failed`,
   `pigeon.pair_refused`, `pigeon.unreachable`; `docs/v0.3-pigeon.md`). A pairing
   that failed left nothing in the log, and the other failures only a generic name.
-* **Version is now `0.3.0.dev5`**, for the sixth pre-release.
+* **Version is now `0.3.0.dev6`**, for the seventh pre-release.
 * **`onda info` says if the network is on** (`network`: "off: reachable from this
   computer only, not announced"). The `enable_internet`, `enable_lan`, ... flags
   are shown only in transport mode `v2`, the only one that reads them: in `v1`
