@@ -877,15 +877,74 @@
 
   // ---- Chat (one conversation, streamed answers) ---------------------------------------
 
-  // Follow the answer, unless the owner scrolled up to read.
-  function nearBottom() {
+  // ---- Following the answer (tests/test_web_chat_scroll.py runs this part by itself)
+
+  // Safari on an iPhone went black for a second while an answer arrived
+  // (2026-12-26). WebKit has a report of layers that go blank when the page
+  // scrolls in the same step in which it changes (bug 310087), which happened here
+  // for every piece of text. So: the text in one frame, the scroll in a later
+  // one, when the new text has been drawn, and only if there is something below.
+  const follow = { on: true, y: 0, node: null, text: "", wait: 0, running: false };
+
+  function roomBelow() {
     const d = document.documentElement;
-    return d.scrollHeight - d.clientHeight - d.scrollTop < 120;
+    // The larger one: Safari's bars change innerHeight. Never beyond the end.
+    return d.scrollHeight - Math.max(d.clientHeight, window.innerHeight) - window.scrollY;
+  }
+
+  // The owner scrolls up: stop following. Back at the end: go on.
+  function onScroll() {
+    if (roomBelow() <= 2) follow.on = true;
+    else if (window.scrollY < follow.y) follow.on = false;
+    follow.y = window.scrollY;
+  }
+
+  function followFrame() {
+    if (follow.wait > 0) {
+      follow.wait -= 1;
+      if (follow.wait === 0 && follow.on && !$("#chat").closest("[data-screen]").hidden) {
+        const room = roomBelow();
+        if (room > 1) window.scrollTo(0, window.scrollY + room);
+      }
+    } else if (follow.text) {
+      writeAnswer();
+      follow.wait = 1;
+    }
+    follow.running = follow.wait > 0 || follow.text !== "";
+    if (follow.running) requestAnimationFrame(followFrame);
+  }
+
+  function runFollow() {
+    if (follow.running) return;
+    follow.running = true;
+    requestAnimationFrame(followFrame);
+  }
+
+  // After a change made outside a frame: it is drawn in the next one.
+  function scrollSoon() {
+    follow.wait = 2;
+    runFollow();
   }
 
   function scrollDown() {
-    window.scrollTo(0, document.documentElement.scrollHeight);
+    follow.on = true;
+    scrollSoon();
   }
+
+  function addToAnswer(node, text) {
+    follow.node = node;
+    follow.text += text;
+    runFollow();
+  }
+
+  function writeAnswer() {
+    if (!follow.text) return;
+    follow.node.append(follow.text);
+    follow.text = "";
+    if (!$("#chat-status").hidden) chatStatus("");
+  }
+
+  // ---- End of following the answer
 
   function chatBubble(role, text) {
     const box = el("div", undefined, "msg " + role);
@@ -937,6 +996,8 @@
   function chatStatus(text) {
     $("#chat-status").textContent = text || "";
     $("#chat-status").hidden = !text;
+    // A shorter page may have moved by itself: that is not the owner scrolling up.
+    follow.y = window.scrollY;
   }
 
   function chatStreaming(on) {
@@ -1063,10 +1124,7 @@
               // pause, or on another device.
               moved = ev.conversation_id !== state.conversation;
             } else if (ev.type === "delta") {
-              const follow = nearBottom();
-              answer.textContent += ev.text;
-              chatStatus("");
-              if (follow) scrollDown();
+              addToAnswer(answer, ev.text);
             } else if (ev.type === "done") {
               done = ev;
             } else if (ev.type === "error") {
@@ -1079,6 +1137,7 @@
     } catch (e) {
       failed = e && e.name === "AbortError" ? { stopped: true } : { error: "network" };
     } finally {
+      writeAnswer(); // what was waiting for its frame
       state.chatAbort = null;
       chatStreaming(false);
     }
@@ -1088,16 +1147,17 @@
       else if (done.message_id) rememberButton(question, done.message_id, false);
       if (state.conversation === null && state.chatSaved) state.conversation = done.conversation_id;
       const first = done.first_token_seconds === null ? "-" : done.first_token_seconds;
-      const follow = nearBottom();
       chatStatus(done.truncated ? t("chat.truncated") : t("chat.stats", { seconds: done.seconds, first }));
-      if (follow) scrollDown();
+      scrollSoon();
       return;
     }
     if (failed && failed.stopped) {
       chatStatus(t("chat.stopped"));
+      scrollSoon();
       return;
     }
     // Not stored by the node: take the bubbles away and give the text back.
+    follow.on = false; // the error is at the top
     question.remove();
     answer.parentNode.remove();
     if (!input.value) input.value = message;
@@ -1192,6 +1252,7 @@
     on("#history-delete-all", "click", (ev) =>
       deleteChats(ev.target, "delete-all", {}, Number(ev.target.dataset.entries))
     );
+    window.addEventListener("scroll", onScroll, { passive: true });
     on("#chat-input", "paste", (ev) => notePaste(ev.clipboardData));
     on("#chat-input", "drop", (ev) => notePaste(ev.dataTransfer));
     on("#chat-project", "change", (ev) => pickProject(ev.target));

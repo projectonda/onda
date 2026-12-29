@@ -86,6 +86,11 @@ entry that talks about removing existing behavior should be very rare.
 
 ### Fixed
 
+* **Chat: the page scrolled at every piece of an answer**
+  (`src/onda/web/static/app.js`, `docs/v0.3-chat.md`): now at most once for each
+  frame, after the new text has been drawn, and only if there is more to show.
+  Meant for the black screen seen in Safari on an iPhone, **to be verified**
+  there. Who scrolls up, even a little, is no longer taken back down.
 * **Chat: the line with the answer time was cut** on a phone, under "Write to
   Onda" (`src/onda/web/static/`): now it is part of that box.
 * **Installer on Linux:** it no longer says that Onda runs only while you are
