@@ -59,6 +59,16 @@ MemoryService). Changes are POST with a JSON body:
   POST /api/memory/notes/ID/delete
   POST /api/memory/answers/QUESTION/delete
 
+The Piccione (v0.3; logged in, 503 when ONDA_PIGEON_ENABLED is off):
+
+  GET  /api/pigeon                        paired nodes, questions received and sent
+  POST /api/pigeon/code                   {name}: a code to pair another node
+  POST /api/pigeon/pair                   {name, code}: use the code of another node
+  POST /api/pigeon/peers/remove           {did}: with its questions
+  POST /api/pigeon/questions              {did, subject, problem}: send a question
+  POST /api/pigeon/questions/ID/decide    {choice: yes|no|later}: sends nothing
+  POST /api/pigeon/questions/ID/forget    delete one that was sent, here only
+
 Pages: GET / (the single page) and GET /static/<file> for a fixed list of
 files shipped in the package (no directory serving, no external resource).
 
@@ -94,6 +104,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from ..local_install import Paths, owner_commands
 from ..phone import page_url, qr_svg, with_setup_code
+from ..pigeon import PigeonError, PigeonService
 from .auth import (
     Authenticator,
     LoginThrottle,
@@ -272,6 +283,7 @@ class WebContext:
     wizard: WizardService | None = None  # v0.3 part 2: None = wizard routes answer 503
     chat: ChatService | None = None  # v0.3 minimal chat: None = chat routes answer 503
     memory: MemoryService | None = None  # v0.3 M3: None = memory routes answer 503
+    pigeon: PigeonService | None = None  # v0.3 Piccione: None = its routes answer 503
     web_host: str = "127.0.0.1"
     web_port: int = 7466
 
@@ -563,6 +575,26 @@ def build_app(ctx: WebContext, *, allowed_hosts: frozenset[str] = frozenset()) -
 
         return Route("/api/memory" + path, endpoint, methods=[method])
 
+    # ---- The Piccione -----------------------------------------------------------
+
+    def pigeon_route(
+        path: str,
+        method: str,
+        fn: Callable[[PigeonService, dict[str, Any], dict[str, Any]], Awaitable[Any]],
+    ) -> Route:
+        async def endpoint(request: Request) -> Response:
+            if not logged_in(request):
+                return _error(401, "not_logged_in")
+            if ctx.pigeon is None:
+                return _error(503, "pigeon_unavailable")
+            try:
+                data = {} if method == "GET" else await _read_json(request)
+                return JSONResponse(await fn(ctx.pigeon, request.path_params, data))
+            except (_BadRequest, PigeonError) as exc:
+                return _error(exc.status, exc.code)
+
+        return Route("/api/pigeon" + path, endpoint, methods=[method])
+
     # ---- Pages ----------------------------------------------------------------
 
     static = load_static()
@@ -620,6 +652,13 @@ def build_app(ctx: WebContext, *, allowed_hosts: frozenset[str] = frozenset()) -
         memory_route("/entries/{id:int}/delete", "POST", lambda m, p, _d: m.delete_entry(p["id"])),
         memory_route("/notes/{id:int}/delete", "POST", lambda m, p, _d: m.delete_note(p["id"])),
         memory_route("/answers/{id}/delete", "POST", lambda m, p, _d: m.delete_answer(p["id"])),
+        pigeon_route("", "GET", lambda s, _p, _d: s.state()),
+        pigeon_route("/code", "POST", lambda s, _p, d: s.new_code(d)),
+        pigeon_route("/pair", "POST", lambda s, _p, d: s.pair(d)),
+        pigeon_route("/peers/remove", "POST", lambda s, _p, d: s.remove_peer(d)),
+        pigeon_route("/questions", "POST", lambda s, _p, d: s.ask(d)),
+        pigeon_route("/questions/{id:int}/decide", "POST", lambda s, p, d: s.decide(p["id"], d)),
+        pigeon_route("/questions/{id:int}/forget", "POST", lambda s, p, _d: s.forget_sent(p["id"])),
         Route("/api/status", json_endpoint(status), methods=["GET"]),
         Route("/api/setup", json_endpoint(setup), methods=["POST"]),
         Route("/api/login", json_endpoint(login), methods=["POST"]),

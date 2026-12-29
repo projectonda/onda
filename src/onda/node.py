@@ -111,6 +111,8 @@ class Node:
         self.web: WebUI | None = None
         if settings.web_enabled:
             self.web = self._build_web()
+        elif settings.pigeon_enabled:
+            raise RuntimeError("ONDA_PIGEON_ENABLED needs the page: set ONDA_WEB_ENABLED=true")
 
         self.ipc = IPCServer(settings.ipc_socket_path)
         self._register_ipc_methods()
@@ -147,6 +149,8 @@ class Node:
             nursery.start_soon(self.ipc.serve)
             if self.web is not None:
                 nursery.start_soon(self.web.serve)
+                if self.web.pigeon is not None:
+                    nursery.start_soon(self.web.pigeon.serve)
             await trio.sleep_forever()
 
     async def _run_v2(self) -> None:
@@ -175,6 +179,8 @@ class Node:
             nursery.start_soon(self.ipc.serve)
             if self.web is not None:
                 nursery.start_soon(self.web.serve)
+                if self.web.pigeon is not None:
+                    nursery.start_soon(self.web.pigeon.serve)
             await trio.sleep_forever()
 
     async def _build_transport_v2(self) -> None:
@@ -391,7 +397,12 @@ class Node:
             )
         elif self.settings.web_chat_enabled:
             chat = ChatService(backend=lambda: self.llm, settings=lambda: self.settings)
-        return WebUI(self.settings, wizard=wizard, chat=chat, memory=memory)
+        pigeon = None
+        if self.settings.pigeon_enabled:
+            from .pigeon import PigeonService
+
+            pigeon = PigeonService(self.settings, self.identity)
+        return WebUI(self.settings, wizard=wizard, chat=chat, memory=memory, pigeon=pigeon)
 
     def _apply_wizard_settings(self, settings: OndaSettings) -> None:
         """The wizard changed the LLM choice: swap the backend, no restart."""
@@ -631,6 +642,12 @@ class Node:
     def _network(self) -> str:
         """Can other nodes reach this one? In words, for who reads `onda info`."""
 
+        s = self.settings
+        if s.pigeon_enabled:
+            return f"{self._older_network()}; Piccione on: port {s.pigeon_port}, paired nodes only"
+        return self._older_network()
+
+    def _older_network(self) -> str:
         s = self.settings
         if s.transport_mode == "v2":
             on = [name.removeprefix("enable_") for name, value in self._v2_flags().items() if value]

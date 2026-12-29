@@ -234,6 +234,56 @@
       <div id="project-entries" class="stack"></div>
     </section>
 
+    <section data-screen="pigeon" hidden>
+      <button type="button" class="link" data-home data-i18n="llm.back_home"></button>
+      <h1 data-i18n="pigeon.received"></h1>
+      <p id="pigeon-stopped" class="note" data-i18n="pigeon.stopped" hidden></p>
+      <p id="pigeon-empty" class="muted" data-i18n="pigeon.empty"></p>
+      <div id="pigeon-received" class="stack"></div>
+
+      <div id="pigeon-ask" hidden>
+        <h2 data-i18n="pigeon.ask"></h2>
+        <form id="pigeon-ask-form" class="stack">
+          <label><span data-i18n="pigeon.to"></span>
+            <select name="did" required></select>
+          </label>
+          <label><span data-i18n="pigeon.subject"></span>
+            <input name="subject" maxlength="120" autocomplete="off" required>
+          </label>
+          <label><span data-i18n="pigeon.problem"></span>
+            <textarea name="problem" rows="4" maxlength="2000" required></textarea>
+          </label>
+          <small data-i18n="pigeon.ask_help"></small>
+          <button class="primary" data-i18n="pigeon.send"></button>
+        </form>
+        <div id="pigeon-sent" class="stack"></div>
+      </div>
+
+      <h2 data-i18n="pigeon.peers"></h2>
+      <p id="pigeon-no-peers" class="muted" data-i18n="pigeon.no_peers"></p>
+      <div id="pigeon-peers" class="stack"></div>
+      <details id="pigeon-new">
+        <summary data-i18n="pigeon.pair"></summary>
+        <label><span data-i18n="pigeon.name"></span>
+          <input id="pigeon-name" maxlength="40" autocomplete="off">
+        </label>
+        <small data-i18n="pigeon.name_help"></small>
+        <form id="pigeon-code-form" class="stack">
+          <strong data-i18n="pigeon.give"></strong>
+          <button data-i18n="pigeon.make_code"></button>
+          <div id="pigeon-code-box" class="stack" hidden>
+            <textarea id="pigeon-code" rows="5" readonly></textarea>
+            <small id="pigeon-code-help"></small>
+          </div>
+        </form>
+        <form id="pigeon-pair-form" class="stack">
+          <strong data-i18n="pigeon.have"></strong>
+          <textarea name="code" rows="5" maxlength="2000" autocapitalize="off" spellcheck="false" required></textarea>
+          <button data-i18n="pigeon.use_code"></button>
+        </form>
+      </details>
+    </section>
+
     <section data-screen="about" hidden>
       <button type="button" class="link" data-home data-i18n="llm.back_home"></button>
       <h1 data-i18n="memory.about"></h1>
@@ -259,6 +309,7 @@
             <button type="button" id="chat-new" data-i18n="chat.new" hidden></button>
             <button type="button" id="open-history" data-i18n="history.title" hidden></button>
             <button type="button" id="open-projects" data-i18n="memory.projects" hidden></button>
+            <button type="button" id="open-pigeon" hidden></button>
             <button type="button" id="open-about" data-i18n="memory.about" hidden></button>
             <button type="button" id="change-engine"></button>
             <button type="button" id="open-phone" data-i18n="phone.title"></button>

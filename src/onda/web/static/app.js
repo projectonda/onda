@@ -562,6 +562,12 @@
     const memory = (await api("GET", "/api/memory/projects")).ok;
     $("#open-projects").hidden = !memory;
     $("#open-about").hidden = !memory;
+    const pigeon = await api("GET", "/api/pigeon");
+    $("#open-pigeon").hidden = !pigeon.ok;
+    if (pigeon.ok) {
+      const n = pigeon.data.received.filter((q) => q.state === "waiting").length;
+      $("#open-pigeon").textContent = t("pigeon.received") + (n > 0 ? " (" + n + ")" : "");
+    }
     $("#open-history").hidden = !state.chatSaved;
   }
 
@@ -873,6 +879,90 @@
       })
     );
     show("about");
+  }
+
+  // ---- The Piccione: questions between paired nodes -----------------------------------------
+
+  // One change on the server, then the page again. The answer goes to `done`.
+  function pigeonDo(b, path, body, done) {
+    return busy(b, async () => {
+      const r = await api("POST", "/api/pigeon/" + path, body);
+      if (!r.ok) return showError(r.data);
+      if (done) done(r.data);
+      return showPigeon();
+    });
+  }
+
+  function questionCard(q, state_key) {
+    const card = el("article", undefined, "server entry");
+    card.append(el("small", q.peer + " · " + day(q.created_at)), el("h2", q.subject), el("p", q.problem));
+    if (state_key) card.append(el("small", t(state_key)));
+    card.append(el("div", undefined, "actions"));
+    return card;
+  }
+
+  function receivedCard(q) {
+    const card = questionCard(q, { yes: "pigeon.said_yes", later: "pigeon.said_later" }[q.state]);
+    const choose = (choice) => (b) => {
+      if (choice === "no" && !window.confirm(t("pigeon.confirm_no"))) return;
+      pigeonDo(b, "questions/" + q.id + "/decide", { choice });
+    };
+    const actions = card.lastChild;
+    if (q.state !== "yes") {
+      actions.append(button("pigeon.yes", "", choose("yes")), button("pigeon.no", "", choose("no")));
+    }
+    if (q.state === "waiting") actions.append(button("pigeon.later", "", choose("later")));
+    return card;
+  }
+
+  function sentCard(q) {
+    const card = questionCard(q, q.state === "sent" ? "pigeon.state_sent" : "pigeon.state_unsent");
+    card.lastChild.append(
+      button("memory.delete", "danger", (b) => {
+        if (window.confirm(t("pigeon.confirm_forget"))) pigeonDo(b, "questions/" + q.id + "/forget", {});
+      })
+    );
+    return card;
+  }
+
+  function peerCard(p) {
+    const card = el("article", undefined, "server entry");
+    card.append(el("h2", p.name), el("small", t("pigeon.since", { day: day(p.paired_at) })));
+    card.append(
+      button("pigeon.remove", "danger", (b) => {
+        if (window.confirm(t("pigeon.confirm_remove", { name: p.name }))) pigeonDo(b, "peers/remove", { did: p.did });
+      })
+    );
+    return card;
+  }
+
+  async function showPigeon() {
+    const r = await api("GET", "/api/pigeon");
+    if (!r.ok) return showError(r.data);
+    const { peers, received, sent } = r.data;
+    if (state.screen !== "pigeon") {
+      $("#pigeon-code-box").hidden = true;
+      $("#pigeon-new").open = peers.length === 0;
+    }
+    if (!$("#pigeon-name").value) $("#pigeon-name").value = r.data.name;
+    $("#pigeon-stopped").hidden = r.data.running;
+    $("#pigeon-empty").hidden = received.length > 0;
+    $("#pigeon-received").replaceChildren(...received.map(receivedCard));
+    $("#pigeon-ask").hidden = peers.length === 0;
+    const pick = $("#pigeon-ask-form").elements.did;
+    const chosen = pick.value;
+    pick.replaceChildren(
+      ...peers.map((p) => {
+        const o = el("option", p.name);
+        o.value = p.did;
+        return o;
+      })
+    );
+    if (peers.some((p) => p.did === chosen)) pick.value = chosen;
+    $("#pigeon-sent").replaceChildren(...sent.map(sentCard));
+    $("#pigeon-no-peers").hidden = peers.length > 0;
+    $("#pigeon-peers").replaceChildren(...peers.map(peerCard));
+    show("pigeon");
   }
 
   // ---- Chat (one conversation, streamed answers) ---------------------------------------
@@ -1189,6 +1279,7 @@
       if (state.screen === "projects") showProjects();
       if (state.screen === "project") showProject(state.project);
       if (state.screen === "about") showAbout();
+      if (state.screen === "pigeon") showPigeon();
       if (state.screen === "summary") showSummary();
     });
     on("#logout", "click", async () => {
@@ -1258,6 +1349,34 @@
     on("#chat-project", "change", (ev) => pickProject(ev.target));
     on("#open-projects", "click", go(showProjects));
     on("#open-about", "click", go(showAbout));
+    on("#open-pigeon", "click", go(showPigeon));
+    on("#pigeon-ask-form", "submit", (ev) => {
+      ev.preventDefault();
+      const f = ev.target;
+      const body = {};
+      for (const key of ["did", "subject", "problem"]) body[key] = f.elements[key].value;
+      pigeonDo(f.querySelector("button"), "questions", body, () => {
+        f.elements.subject.value = f.elements.problem.value = "";
+      });
+    });
+    on("#pigeon-code-form", "submit", (ev) => {
+      ev.preventDefault();
+      pigeonDo(ev.target.querySelector("button"), "code", { name: $("#pigeon-name").value }, (data) => {
+        $("#pigeon-code").value = data.code;
+        $("#pigeon-code-help").textContent = t("pigeon.code_help", { minutes: data.minutes });
+        $("#pigeon-code-box").hidden = false;
+      });
+    });
+    on("#pigeon-code", "focus", (ev) => ev.target.select());
+    on("#pigeon-pair-form", "submit", (ev) => {
+      ev.preventDefault();
+      const f = ev.target;
+      const body = { name: $("#pigeon-name").value, code: f.elements.code.value };
+      pigeonDo(f.querySelector("button"), "pair", body, () => {
+        f.reset();
+        $("#pigeon-new").open = false;
+      });
+    });
     on("#project-back", "click", go(showProjects));
     on("#project-new-form", "submit", (ev) => {
       ev.preventDefault();
