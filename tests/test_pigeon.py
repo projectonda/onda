@@ -98,7 +98,8 @@ class Box:
         await self.post(f"/questions/{q['id']}/decide", choice="yes")
         path = f"/questions/{q['id']}"
         seen = await self.post(path + "/preview", text=text, outcome=outcome)
-        await self.post(path + "/answer", text=seen["text"], outcome=seen["outcome"], to=seen["to"])
+        await self.post(path + "/answer", text=seen["text"], outcome=seen["outcome"],
+                        date=seen["date"], to=seen["to"])
         return seen
 
     async def ask(self, to: Box, subject: str = SUBJECT, problem: str = PROBLEM) -> Any:
@@ -494,9 +495,10 @@ async def test_only_what_was_in_the_preview_leaves(home: Path) -> None:
         [q] = (await b.state())["received"]
         path = f"/questions/{q['id']}"
         await b.post(path + "/decide", choice="yes")
-        assert (await b.post(path + "/preview", text=" x\u202e \r\ny ", outcome="open"))["text"] == "x \ny"
-        for bad in ({"text": " x "}, {"to": []}, {"to": ["Ada", "Carlo"]}, {"to": None}):
-            body = {"text": "x", "outcome": "open", "to": ["Ada"], **bad}
+        seen = await b.post(path + "/preview", text=" x\u202e \r\ny ", outcome="open")
+        assert seen["text"] == "x \ny"
+        for bad in ({"text": " x "}, {"to": []}, {"to": ["Ada", "Carlo"]}, {"to": None}, {"date": "2020-01-01"}):
+            body = {"text": "x", "outcome": "open", "date": seen["date"], "to": ["Ada"], **bad}
             assert await b.post(path + "/answer", 409, **body) == {"error": "pigeon_preview"}
         for bad in ({"text": ""}, {"text": "x" * 2001}, {"outcome": "maybe"}):
             await b.post(path + "/preview", 400, **{"text": "x", "outcome": "open", **bad})
@@ -547,6 +549,28 @@ async def test_answer_and_withdrawal_wait_for_a_node_that_is_off(home: Path) -> 
             await b.service.send_waiting()
             assert (await a.state())["sent"][0]["answer"]["withdrawn"] is True
             assert b.service.store.given() == []
+
+
+@pytest.mark.trio
+async def test_a_failure_with_one_node_does_not_stop_the_others(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _two(home) as (a, b), _running(_settings(home, "c")) as c:
+        await _pair(a, b)
+        code = (await c.post("/code", name="Carlo"))["code"]
+        await a.post("/pair", name="Ada", code=code)
+        real = a.service._send_all
+
+        async def send_all(peer: Any) -> int:
+            if peer.did == b.node.identity.did:
+                raise RuntimeError("unexpected")
+            await trio.sleep(0.1)
+            return await real(peer)
+
+        a.service.store.ask(c.node.identity.did, ID, SUBJECT, PROBLEM)
+        monkeypatch.setattr(a.service, "_send_all", send_all)
+        await a.service.send_waiting()
+        assert len((await c.state())["received"]) == 1
 
 
 @pytest.mark.trio

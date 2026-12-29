@@ -964,7 +964,7 @@
         form.hidden = false;
       }),
       button("pigeon.confirm", "primary", (b) =>
-        pigeonDo(b, "questions/" + q.id + "/answer", { text: p.text, outcome: p.outcome, to: p.to })
+        pigeonDo(b, "questions/" + q.id + "/answer", { text: p.text, outcome: p.outcome, date: p.date, to: p.to })
       )
     );
     box.append(row);

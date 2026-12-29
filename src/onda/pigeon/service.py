@@ -278,7 +278,7 @@ class PigeonService:
             told = await self._send_all(peer)
             if told == 0 and hello and (addrs := self._addrs()):
                 await self._tell(peer, Hello(addrs=addrs))
-        except sqlite3.Error as exc:
+        except Exception as exc:  # whatever it is, the other peers go on
             log.warning("pigeon.send_failed", to_did=peer.did, err=repr(exc))
 
     async def _send_all(self, peer: Peer) -> int:
@@ -482,13 +482,14 @@ class PigeonService:
         return {**view, "to": [names.get(did, "") for did in peers]}
 
     async def answer(self, question_id: int, data: dict[str, Any]) -> dict[str, Any]:
-        """The text must be the one that `preview` gave, to the letter, and `to`
-        the same peers: what leaves is what the owner has read."""
+        """Text, date and `to` must be the ones that `preview` gave, to the
+        letter: what leaves is what the owner has read."""
 
         question, peers = await self._to_answer(question_id)
         names = await self._names()
         trace = self._draft(question, data)
-        if trace.text != data.get("text") or [names.get(did, "") for did in peers] != data.get("to"):
+        leaves = (trace.text, trace.date, [names.get(did, "") for did in peers])
+        if leaves != (data.get("text"), data.get("date"), data.get("to")):
             raise PigeonError(409, "pigeon_preview")
         try:
             to = await self._work(self.store.publish, question_id, trace.signed(self.identity))

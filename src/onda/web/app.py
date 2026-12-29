@@ -69,7 +69,7 @@ The Piccione (v0.3; logged in, 503 when ONDA_PIGEON_ENABLED is off):
   POST /api/pigeon/questions/ID/decide    {choice: yes|no|later}: sends nothing
   POST /api/pigeon/questions/ID/forget    delete one that was sent, here only
   POST /api/pigeon/questions/ID/preview   {text, outcome}: what would leave, to whom
-  POST /api/pigeon/questions/ID/answer    {text, outcome, to}: as in the preview; sends
+  POST /api/pigeon/questions/ID/answer    {text, outcome, date, to}: as in the preview; sends
   POST /api/pigeon/answers/withdraw       {id}: no longer given; who has it is told
 
 Pages: GET / (the single page) and GET /static/<file> for a fixed list of
