@@ -1,0 +1,580 @@
+"""The Piccione: questions between paired nodes (docs/v0.3-pigeon.md).
+
+Two real nodes in one process, each used through the routes of its page, with
+the real libp2p between them.
+"""
+
+from __future__ import annotations
+
+import ast
+import base64
+import json
+import re
+import shutil
+import socket
+import sqlite3
+import stat
+import tempfile
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+import trio
+from pydantic import ValidationError
+
+import onda.pigeon
+from onda.config import OndaSettings
+from onda.identity import Identity
+from onda.node import Node
+from onda.pigeon import service as service_module
+from onda.pigeon.link import Link, Unreachable
+from onda.pigeon.messages import (
+    Code,
+    Hello,
+    Message,
+    Pair,
+    Paired,
+    Question,
+    question_key,
+    split_addr,
+    tidy,
+)
+from onda.pigeon.service import PigeonService
+from onda.pigeon.store import PigeonStore
+from onda.web.app import load_static
+
+from .test_web_chat import GOOD, _client, _login
+
+SUBJECT = "Ferrofluido"
+PROBLEM = "La goccia si attacca al vetro.\nCome si evita?"
+ID = "abcdefghijklmnop"
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+@pytest.fixture
+def home() -> Iterator[Path]:
+    # Short: the path of a Unix socket has a limit, and on macOS tmp_path is over it.
+    path = Path(tempfile.mkdtemp(prefix="onda-"))
+    yield path
+    shutil.rmtree(path)
+
+
+class Box:
+    """A node and the browser of its owner."""
+
+    def __init__(self, node: Node, http: httpx.AsyncClient) -> None:
+        assert node.web is not None and node.web.pigeon is not None
+        self.node = node
+        self.http = http
+        self.service: PigeonService = node.web.pigeon
+
+    async def post(self, path: str, status: int = 200, **body: Any) -> Any:
+        r = await self.http.post("/api/pigeon" + path, json=body)
+        assert r.status_code == status, r.text
+        return r.json()
+
+    async def state(self) -> Any:
+        r = await self.http.get("/api/pigeon")
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    async def ask(self, to: Box, subject: str = SUBJECT, problem: str = PROBLEM) -> Any:
+        did = to.node.identity.did
+        return await self.post("/questions", did=did, subject=subject, problem=problem)
+
+
+def _settings(home: Path, name: str, **kw: Any) -> OndaSettings:
+    fields: dict[str, Any] = {
+        "home_dir": home,
+        "name": name,
+        "host": "127.0.0.1",
+        "port": _free_port(),
+        "enable_mdns": False,
+        "llm_backend": "echo",
+        "web_enabled": True,
+        "web_port": _free_port(),
+        "pigeon_enabled": True,
+        "pigeon_host": "127.0.0.1",
+        "pigeon_port": _free_port(),
+    }
+    return OndaSettings(**{**fields, **kw})
+
+
+@asynccontextmanager
+async def _running(s: OndaSettings) -> AsyncIterator[Box]:
+    node = Node(s)
+    assert node.web is not None
+    async with trio.open_nursery() as nursery, _client(node.web) as http:
+        nursery.start_soon(node.run)
+        box = Box(node, http)
+        with trio.fail_after(20):
+            while not box.service.link.running:
+                await trio.sleep(0.02)
+        if node.web.auth.setup_required:
+            await _login(http, node.web)
+        else:
+            await http.post("/api/login", json={"password": GOOD})
+        yield box
+        nursery.cancel_scope.cancel()
+    node.web.close()
+
+
+@asynccontextmanager
+async def _two(home: Path, **kw: Any) -> AsyncIterator[tuple[Box, Box]]:
+    async with _running(_settings(home, "a", **kw)) as a, _running(_settings(home, "b", **kw)) as b:
+        yield a, b
+
+
+async def _pair(a: Box, b: Box) -> None:
+    code = (await b.post("/code", name="Bea"))["code"]
+    assert await a.post("/pair", name="Ada", code=code) == {"name": "Bea"}
+
+
+def _names(state: Any) -> list[str]:
+    return [p["name"] for p in state["peers"]]
+
+
+# ---- Two nodes ------------------------------------------------------------------------
+
+
+@pytest.mark.trio
+async def test_a_question_reaches_the_person_and_waits(home: Path) -> None:
+    async with _two(home) as (a, b):
+        await _pair(a, b)
+        assert _names(await a.state()) == ["Bea"] and _names(await b.state()) == ["Ada"]
+
+        assert (await a.ask(b))["sent"] is True
+        [q] = (await b.state())["received"]
+        assert (q["peer"], q["subject"], q["problem"], q["state"]) == ("Ada", SUBJECT, PROBLEM, "waiting")
+        [mine] = (await a.state())["sent"]
+        assert mine["state"] == "sent"
+
+        # The other direction, on the connection that is already there.
+        assert (await b.ask(a, "Altro", "Domanda"))["sent"] is True
+        assert [q["subject"] for q in (await a.state())["received"]] == ["Altro"]
+
+
+@pytest.mark.trio
+async def test_nothing_leaves_whatever_the_owner_chooses(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _two(home) as (a, b):
+        await _pair(a, b)
+        for i in range(4):
+            await a.ask(b, problem=f"Domanda {i}")
+        before = await a.state()
+
+        async def left(*_: Any) -> None:
+            raise AssertionError("something left the node")
+
+        monkeypatch.setattr(b.service.link, "exchange", left)
+        yes, no, later, _ = (await b.state())["received"]
+        for q, choice in ((yes, "yes"), (no, "no"), (later, "later")):
+            await b.post(f"/questions/{q['id']}/decide", choice=choice)
+        state = (await b.state())["received"]
+        assert [q["state"] for q in state] == ["yes", "later", "waiting"]
+        assert await a.state() == before  # who asked cannot tell one choice from another
+
+        await b.post(f"/questions/{later['id']}/decide", choice="no")
+        await b.post(f"/questions/{no['id']}/decide", 404, choice="yes")
+        await b.post(f"/questions/{later['id']}/decide", 400, choice="perhaps")
+
+
+@pytest.mark.trio
+async def test_after_a_no_the_text_is_erased_and_the_question_does_not_come_back(home: Path) -> None:
+    async with _two(home) as (a, b):
+        await _pair(a, b)
+        await a.ask(b)
+        [q] = (await b.state())["received"]
+        await b.post(f"/questions/{q['id']}/decide", choice="no")
+        assert PROBLEM.splitlines()[0].encode() not in b.node.settings.pigeon_path.read_bytes()
+
+        # In other capitals and spaces too; for who asks it is one question, sent.
+        await a.ask(b, "  ferrofluido! ", PROBLEM.upper().replace("\n", "  "))
+        assert (await b.state())["received"] == []
+        assert [s["state"] for s in (await a.state())["sent"]] == ["sent"]
+
+        # Deleted on this side and asked again: the same.
+        [s] = (await a.state())["sent"]
+        await a.post(f"/questions/{s['id']}/forget")
+        assert (await a.state())["sent"] == []
+        await a.ask(b)
+        assert (await b.state())["received"] == []
+
+
+@pytest.mark.trio
+async def test_a_peer_cannot_fill_the_list(home: Path) -> None:
+    async with _two(home, pigeon_max_waiting=2) as (a, b):
+        await _pair(a, b)
+        for i in range(4):
+            assert (await a.ask(b, problem=f"Domanda {i}"))["sent"] is True  # silence, not a refusal
+        received = (await b.state())["received"]
+        assert [q["problem"] for q in received] == ["Domanda 0", "Domanda 1"]
+        # "Not now" still waits; a decision makes room.
+        await b.post(f"/questions/{received[0]['id']}/decide", choice="later")
+        await a.ask(b, problem="Domanda 2")
+        assert len((await b.state())["received"]) == 2
+        await b.post(f"/questions/{received[0]['id']}/decide", choice="no")
+        await a.ask(b, problem="Domanda 2")
+        assert [q["problem"] for q in (await b.state())["received"]] == ["Domanda 1", "Domanda 2"]
+
+
+@pytest.mark.trio
+async def test_a_node_that_is_not_paired_gets_nothing(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _two(home) as (a, b):
+        where = b.service._addrs()
+        did = b.node.identity.did
+        question = Question(id=ID, subject=SUBJECT, problem=PROBLEM, addrs=[])
+
+        async def say(*bodies: Any) -> list[Message | None]:
+            return [
+                await a.service.link.exchange(did, where, Message.build(a.node.identity, did, body))
+                for body in bodies
+            ]
+
+        read: list[Message] = []
+        received = b.service.link._on_message
+
+        async def spy(message: Message) -> Message | None:
+            read.append(message)
+            return await received(message)
+
+        monkeypatch.setattr(b.service.link, "_on_message", spy)
+        wrong = Pair(secret="x" * 22, name="Eva", addrs=[])
+        assert await say(question, Hello(addrs=[]), wrong) == [None] * 3
+        assert read == []  # closed before reading: not even the size of what it sent matters
+
+        # While a code is open it may knock, and still gets nothing without the code.
+        await b.post("/code", name="Bea")
+        assert await say(question, Hello(addrs=[]), wrong) == [None] * 3
+        assert len(read) == 3
+        state = await b.state()
+        assert state["peers"] == [] and state["received"] == []
+
+        await a.post("/questions", 404, did=did, subject="x", problem="y")
+
+
+@pytest.mark.trio
+async def test_a_removed_node_is_a_stranger_again(home: Path) -> None:
+    async with _two(home) as (a, b):
+        await _pair(a, b)
+        await a.ask(b)
+        await b.post("/peers/remove", did=a.node.identity.did)
+        await b.post("/peers/remove", 404, did=a.node.identity.did)
+        assert (await b.state())["received"] == []
+        assert (await a.ask(b, problem="Un'altra"))["sent"] is True  # it learns nothing
+        state = await b.state()
+        assert state["received"] == [] and state["peers"] == []
+
+
+@pytest.mark.trio
+async def test_a_code_is_for_one_node_and_for_a_short_time(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with _two(home) as (a, b), _running(_settings(home, "c")) as c:
+        code = (await b.post("/code", name="Bea"))["code"]
+        await b.post("/pair", 400, name="Bea", code=code)  # its own
+        await a.post("/pair", 400, name="Ada", code=code[:-9])
+        await a.post("/pair", 400, name=" ", code=code)
+        # Broken over two lines by an e-mail; and the reply may get lost: again.
+        await a.post("/pair", name="Ada", code=code[:40] + "\n  " + code[40:])
+        await a.post("/pair", name="Ada", code=code)
+        await c.post("/pair", 409, name="Carlo", code=code)
+        assert _names(await b.state()) == ["Ada"]
+
+        old = (await b.post("/code", name="Bea"))["code"]
+        new = (await b.post("/code", name="Bea"))["code"]
+        await c.post("/pair", 409, name="Carlo", code=old)
+        now = b.service._clock()
+        monkeypatch.setattr(b.service, "_clock", lambda: now + service_module.CODE_LIFE_S + 1)
+        await c.post("/pair", 409, name="Carlo", code=new)
+        assert _names(await b.state()) == ["Ada"]
+
+        # Two nodes with the same name can be told apart.
+        last = (await b.post("/code", name="Bea"))["code"]
+        await c.post("/pair", name="ada", code=last)
+        names = _names(await b.state())
+        assert len(set(names)) == 2 and all(c.isascii() or "…" in n for n in names for c in n)
+
+
+@pytest.mark.trio
+async def test_a_question_waits_for_a_node_that_is_off(home: Path) -> None:
+    async with _running(_settings(home, "a")) as a:
+        here = _settings(home, "b")
+        async with _running(here) as b:
+            await _pair(a, b)
+            did = b.node.identity.did
+        r = await a.post("/questions", did=did, subject=SUBJECT, problem=PROBLEM)
+        assert r["sent"] is False
+        assert [q["state"] for q in (await a.state())["sent"]] == ["unsent"]
+
+        # It is on again, at another address: it says so, and then the question arrives.
+        async with _running(here.model_copy(update={"pigeon_port": _free_port()})) as b:
+            with trio.fail_after(20):
+                while (await a.service._work(a.service.store.peers))[0].addrs != tuple(b.service._addrs()):
+                    await trio.sleep(0.05)
+            await a.service.send_waiting()
+            assert [q["subject"] for q in (await b.state())["received"]] == [SUBJECT]
+            assert [q["state"] for q in (await a.state())["sent"]] == ["sent"]
+
+
+@pytest.mark.trio
+async def test_no_model_and_no_memory(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async with _two(home) as (a, b):
+        await _pair(a, b)
+
+        def used(*_: Any, **__: Any) -> None:
+            raise AssertionError("the Piccione must not do this")
+
+        for box in (a, b):
+            monkeypatch.setattr(type(box.node.llm), "complete", used)
+            monkeypatch.setattr(type(box.node.llm), "stream_chat", used)
+
+        def memory(box: Box) -> list[str]:
+            box.node.memory._conn.commit()
+            with sqlite3.connect(box.node.settings.memory_path) as conn:
+                return list(conn.iterdump())
+
+        before = [memory(a), memory(b)]
+        await a.ask(b)
+        [q] = (await b.state())["received"]
+        await b.post(f"/questions/{q['id']}/decide", choice="yes")
+        assert [memory(a), memory(b)] == before
+
+
+# ---- The link -------------------------------------------------------------------------
+
+
+@pytest.mark.trio
+async def test_a_message_of_another_node_is_not_accepted_from_this_one(home: Path) -> None:
+    async with _two(home) as (a, b):
+        await _pair(a, b)
+        eva = Identity.generate("eva")
+        did, where = b.node.identity.did, b.service._addrs()
+        body = Question(id=ID, subject=SUBJECT, problem=PROBLEM, addrs=[])
+        forged = Message.build(eva, did, body)
+        for_other = Message.build(a.node.identity, eva.did, body)
+        changed = Message.build(a.node.identity, did, body)
+        changed.body["subject"] = "Altro"
+        for message in (forged, for_other, changed):
+            assert await a.service.link.exchange(did, where, message) is None
+        assert (await b.state())["received"] == []
+
+
+@pytest.mark.trio
+async def test_a_message_too_long_is_not_kept(home: Path) -> None:
+    async with _two(home) as (a, b):
+        await _pair(a, b)
+        did = b.node.identity.did
+        body = Question(id=ID, subject=SUBJECT, problem=PROBLEM, addrs=[])
+        message = Message.build(a.node.identity, did, body)
+        message.body["problem"] = "x" * 200_000
+        with pytest.raises(Unreachable):
+            await a.service.link.exchange(did, b.service._addrs(), message)
+        assert (await b.state())["received"] == []
+
+
+@pytest.mark.trio
+async def test_whoever_answers_must_have_the_key_in_the_code(home: Path) -> None:
+    async with _two(home) as (a, b):
+        await b.post("/code", name="Bea")
+        assert b.service._code is not None
+        other = Identity.generate("other").did
+        code = Code(did=other, addrs=b.service._addrs(), secret=b.service._code.secret)
+        await a.post("/pair", 502, name="Ada", code=code.to_text())
+        assert (await a.state())["peers"] == [] and (await b.state())["peers"] == []
+
+
+@pytest.mark.trio
+async def test_a_port_in_use_stops_the_piccione_and_not_the_node(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(service_module, "RETRY_S", 0.2)
+    taken = socket.socket()
+    taken.bind(("127.0.0.1", 0))
+    taken.listen()
+    settings = _settings(home, "a", pigeon_port=taken.getsockname()[1])
+    service = PigeonService(settings, Identity.load_or_create(name="a", path=settings.identity_path))
+    async with trio.open_nursery() as nursery:
+        nursery.start_soon(service.serve)
+        await trio.sleep(0.5)
+        assert (await service.state())["running"] is False
+        with pytest.raises(service_module.PigeonError, match="pigeon_not_running"):
+            await service.new_code({"name": "Ada"})
+        taken.close()
+        with trio.fail_after(20):
+            while not service.link.running:
+                await trio.sleep(0.05)
+        nursery.cancel_scope.cancel()
+    service.close()
+
+
+# ---- Messages and texts ------------------------------------------------------------------
+
+
+def test_the_format_is_pinned() -> None:
+    """Two versions of Onda must understand each other: a change here needs a
+    new protocol name, not a new expected value."""
+
+    a = Identity._from_seed(name="a", seed=bytes(range(32)))
+    b = Identity._from_seed(name="b", seed=bytes(range(32, 64)))
+    golden = json.loads((Path(__file__).parent / "golden" / "pigeon_v1.json").read_text("utf-8"))
+    bodies = [
+        Pair(secret=ID, name="Ada", addrs=["192.168.1.7:7467"]),
+        Paired(name="Béa", addrs=[]),
+        Hello(addrs=["10.0.0.2:7467"]),
+        Question(id=ID, subject=SUBJECT, problem=PROBLEM, addrs=["192.168.1.7:7467"]),
+    ]
+    lines = [Message.build(a, b.did, body).to_line().decode() for body in bodies]
+    assert lines == golden["lines"]
+    for line, body in zip(golden["lines"], bodies, strict=True):
+        message = Message.from_line(line.encode())
+        assert message.verify() and message.parsed() == body
+    code = Code(did=a.did, addrs=["192.168.1.7:7467"], secret=ID)
+    assert code.to_text() == golden["code"] and Code.from_text(golden["code"]) == code
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"subject": "a\u202eb"},  # writes backwards
+        {"subject": "a\nb"},
+        {"subject": ""},
+        {"subject": "x" * 121},
+        {"problem": "a\x1b[2J"},
+        {"problem": "x" * 2001},
+        {"id": "../../x"},
+        {"addrs": ["8.8.8.8:7467"]},
+        {"addrs": ["192.168.1.7:7467"] * 5},
+        {"extra": 1},
+    ],
+)
+def test_a_bad_question_is_refused(body: dict[str, Any]) -> None:
+    good = {"id": ID, "subject": "s", "problem": "p", "addrs": []}
+    Question.model_validate(good)
+    with pytest.raises(ValidationError):
+        Question.model_validate({**good, **body})
+
+
+def test_addresses_are_only_of_a_home_network() -> None:
+    assert split_addr("192.168.1.7:7467") == ("192.168.1.7", 7467)
+    for bad in ("8.8.8.8:1", "0.0.0.0:1", "224.0.0.1:1", "host:1", "192.168.1.7", "10.0.0.1:0",
+                "10.0.0.1:65536", "10.0.0.1:²", "[::1]:1", "10.0.0.1:1/x"):
+        with pytest.raises(ValueError):
+            split_addr(bad)
+
+
+def test_what_makes_two_questions_the_same() -> None:
+    assert question_key("Ferro fluido", "Come?") == question_key(" ferro  FLUIDO.", "«come»")
+    for one, other in (("C", "C++"), ("5", "-5"), ("a b", "ab"), ("v1.2", "v12"), ("perche", "perché")):
+        assert question_key(one, "x") != question_key(other, "x")
+    assert question_key("a b", "c") != question_key("a", "b c")
+
+
+def test_tidy_text_is_accepted_as_it_is() -> None:
+    for text in ("  a\r\nb\tc \x00", "\u202ea\u2066 ", "e\u0301", "\u200f x"):
+        assert tidy(tidy(text)) == tidy(text)
+    assert tidy(" a\r\nb\u202e ") == "a\nb"
+
+
+@pytest.mark.parametrize("text", ["", "ciao", "onda1:", "onda1:%%%", "onda1:" + "A" * 3000])
+def test_what_is_not_a_code(text: str) -> None:
+    with pytest.raises(ValueError):
+        Code.from_text(text)
+    raw = base64.urlsafe_b64encode(json.dumps({"did": "did:web:x", "addrs": [], "secret": ID}).encode())
+    with pytest.raises(ValueError):
+        Code.from_text("onda1:" + raw.decode())
+
+
+# ---- Store, settings, page ------------------------------------------------------------------
+
+
+def test_the_file_is_private_and_opens_again(tmp_path: Path) -> None:
+    path = tmp_path / "pigeon.sqlite"
+    store = PigeonStore(path)
+    store.add_peer("did:key:x", "Ada", ["10.0.0.1:1"])
+    assert store.receive("did:key:x", ID, "s", "p", limit=1) == "new"
+    assert store.receive("did:key:y", ID, "s", "p", limit=1) == "stranger"
+    store.close()
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    store = PigeonStore(path)
+    assert [q.subject for q in store.questions("in")] == ["s"]
+    store.close()
+
+
+def test_off_unless_asked_for(home: Path) -> None:
+    fields = OndaSettings.model_fields
+    assert fields["pigeon_enabled"].default is False
+    node = Node(_settings(home, "off", pigeon_enabled=False))
+    assert node.web is not None and node.web.pigeon is None
+    assert "Piccione" not in node._network() and not node.settings.pigeon_path.exists()
+    node.web.close()
+    on = Node(_settings(home, "on"))
+    assert "Piccione on" in on._network()
+    assert on.web is not None
+    on.web.close()
+    with pytest.raises(RuntimeError, match="ONDA_WEB_ENABLED"):
+        Node(_settings(home, "noweb", web_enabled=False))
+    with pytest.raises(ValidationError):
+        _settings(home, "bad", pigeon_host="localhost")
+
+
+@pytest.mark.trio
+async def test_the_routes_need_the_login_and_the_piccione(home: Path) -> None:
+    routes = ["", "/code", "/pair", "/peers/remove", "/questions", "/questions/1/decide", "/questions/1/forget"]
+    for on, status in ((True, 401), (False, 503)):
+        node = Node(_settings(home, f"n{on}", pigeon_enabled=on))
+        assert node.web is not None
+        async with _client(node.web) as c:
+            if not on:
+                await _login(c, node.web)
+            for path in routes:
+                r = await (c.post("/api/pigeon" + path, json={}) if path else c.get("/api/pigeon"))
+                assert r.status_code == status, path
+        node.web.close()
+
+
+def test_nothing_else_reads_what_other_people_wrote() -> None:
+    package = Path(onda.pigeon.__file__).parent
+    imported = {
+        alias.name if isinstance(n, ast.Import) else f"{n.module}.{alias.name}"
+        for f in package.glob("*.py")
+        for n in ast.walk(ast.parse(f.read_text("utf-8")))
+        if isinstance(n, ast.Import | ast.ImportFrom)
+        for alias in n.names
+    }
+    for module in ("llm", "memory", "projects", "recall", "extract", "chat", "profile", "interview"):
+        assert not [i for i in imported if module in i.split(".")], module
+    users = {
+        str(f.relative_to(package.parent))
+        for f in package.parent.rglob("*.py")
+        if package not in f.parents and re.search(r"import Pigeon|from .*\bpigeon\b|\bpigeon_path\b|pigeon\.sqlite", f.read_text("utf-8"))
+    }
+    assert users == {"config.py", "node.py", "web/app.py", "web/server.py"}
+
+
+def test_the_page_has_its_texts() -> None:
+    static = load_static()
+    js = static["app.js"].decode()
+    texts = json.loads(static["i18n.json"])["it"]
+    used = set(re.findall(r'"(pigeon\.[a-z_]+)"', js))
+    assert used and used <= set(texts), used - set(texts)
+    source = (Path(service_module.__file__)).read_text("utf-8") + '"pigeon_unavailable"'
+    codes = set(re.findall(r'"(pigeon_[a-z_]+)"', source))
+    assert {f"err.{c}" for c in codes} <= set(texts), codes
+
+
+def test_link_has_no_other_protocol() -> None:
+    # What the older transports answer to anybody (their name) is not served here.
+    source = Path(Link.serve.__code__.co_filename).read_text("utf-8")
+    assert source.count("set_stream_handler") == 1

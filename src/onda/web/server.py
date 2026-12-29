@@ -19,6 +19,7 @@ from hypercorn.typing import ASGIFramework
 
 from ..config import OndaSettings
 from ..log import get_logger
+from ..pigeon import PigeonService
 from .app import WebContext, build_app
 from .auth import Authenticator, AuthStore, LoginThrottle, format_setup_code
 from .chat import ChatService
@@ -42,11 +43,13 @@ class WebUI:
         wizard: WizardService | None = None,
         chat: ChatService | None = None,
         memory: MemoryService | None = None,
+        pigeon: PigeonService | None = None,
     ) -> None:
         self.settings = settings
         self.wizard = wizard
         self.chat = chat
         self.memory = memory
+        self.pigeon = pigeon
         self.store = AuthStore(settings.auth_path)
         self.auth = Authenticator(self.store, node_name=settings.name, hasher=hasher, clock=clock)
         self.throttle = LoginThrottle()
@@ -61,6 +64,7 @@ class WebUI:
                 wizard=wizard,
                 chat=chat,
                 memory=memory,
+                pigeon=pigeon,
                 web_host=settings.web_host,
                 web_port=settings.web_port,
             ),
@@ -97,6 +101,8 @@ class WebUI:
         self.store.close()
         if self.memory is not None:
             self.memory.close()
+        if self.pigeon is not None:
+            self.pigeon.close()
 
 
 __all__ = ["WebUI", "bind_address"]

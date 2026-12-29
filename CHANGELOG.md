@@ -8,6 +8,11 @@ entry that talks about removing existing behavior should be very rare.
 
 ### Added
 
+* **The Piccione, first part** (`src/onda/pigeon/`, `docs/v0.3-pigeon.md`):
+  questions between two paired nodes on the home network. Pairing with a code;
+  a question waits in "Domande per te" for a yes, a no or a not now, and none of
+  them sends anything. No model and no memory take part, and nodes that are not
+  paired get nothing. Off by default: `ONDA_PIGEON_ENABLED=true` opens port 7467.
 * **"Remember" button** next to the owner's messages (`docs/v0.3-m3.md`, 3.8):
   saves the message as an entry of the project of the conversation, without a
   model. Pasted or quoted text is refused, unless it has its address: then it is

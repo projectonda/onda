@@ -9,10 +9,11 @@ or a per-call override via the `OndaSettings(...)` constructor for tests.
 
 from __future__ import annotations
 
+from ipaddress import IPv4Address
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -248,6 +249,32 @@ class OndaSettings(BaseSettings):
         "its owner, and /api/memory (only with web_enabled).",
     )
 
+    # --- The Piccione (v0.3): questions between paired nodes -----------------------
+    # Off by default: only with this does the node open a port to the home
+    # network for it. `host` and `enable_mdns` above belong to the older
+    # transports and do not matter here. See docs/v0.3-pigeon.md.
+
+    pigeon_enabled: bool = Field(
+        default=False,
+        description="Exchange questions with paired nodes on the home network "
+        "(only with web_enabled: it is used from the page).",
+    )
+    pigeon_host: str = Field(
+        default="0.0.0.0",
+        description="IPv4 address the Piccione listens on; 0.0.0.0 = every network of this computer.",
+    )
+    pigeon_port: int = Field(default=7467, ge=1, le=65535, description="TCP port of the Piccione.")
+    pigeon_max_waiting: int = Field(
+        default=5,
+        ge=1,
+        description="Questions from one peer that can wait for the owner; more are dropped.",
+    )
+
+    @field_validator("pigeon_host")
+    @classmethod
+    def _pigeon_host_is_ipv4(cls, value: str) -> str:
+        return str(IPv4Address(value))
+
     # --- Misc -----------------------------------------------------------------
 
     log_level: str = Field(default="INFO")
@@ -257,6 +284,11 @@ class OndaSettings(BaseSettings):
     @property
     def node_dir(self) -> Path:
         return self.home_dir / self.name
+
+    @property
+    def pigeon_path(self) -> Path:
+        # v0.3, the Piccione: what other people wrote stays out of memory.sqlite.
+        return self.node_dir / "pigeon.sqlite"
 
     @property
     def identity_path(self) -> Path:

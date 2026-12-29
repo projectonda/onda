@@ -85,14 +85,15 @@ label.inline select { width: auto; min-width: 0; flex: 1; padding: 6px 8px; }
 .entry p { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .entry a { overflow-wrap: anywhere; color: var(--accent); }
 /* Without a border they look like titles, not like something to tap. */
-[data-screen="projects"] summary, [data-screen="project"] summary, [data-screen="about"] summary {
+[data-screen="projects"] summary, [data-screen="project"] summary, [data-screen="about"] summary,
+[data-screen="pigeon"] summary {
   padding: 0 16px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--card);
 }
 [data-screen="projects"] summary::before, [data-screen="project"] summary::before,
-[data-screen="about"] summary::before { content: "+"; margin-right: 8px; color: var(--accent); }
+[data-screen="about"] summary::before, [data-screen="pigeon"] summary::before { content: "+"; margin-right: 8px; color: var(--accent); }
 [data-screen="project"] details, [data-screen="about"] details { margin: 0; }
 .entry small { display: block; }
 .entry.corrected > p { text-decoration: line-through; color: var(--muted); }
@@ -155,3 +156,4 @@ ul { padding-left: 1.2rem; }
 #chat-form .row { margin: 0; }
 /* Inside the form, which stays in view: above it, the form covered the line. */
 #chat-status { margin: 0; font-size: 0.85rem; }
+#pigeon-new > label { margin-top: 12px; }
