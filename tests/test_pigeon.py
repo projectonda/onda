@@ -695,42 +695,77 @@ async def _failed_pairing(a: Box, b: Box, status: int = 502, **change: Any) -> A
     return line
 
 
-@pytest.mark.trio
-async def test_the_log_says_why_a_pairing_failed(
-    home: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Two real computers, 2026-12-29: the page said "does not answer" and the
-    log said nothing. Every kind of failure must be told from the others."""
+def _first(line: Any) -> str:
+    # Then there is a second try: libp2p 0.6 (the installer) dials again, newer
+    # ones refuse for a while a node that has just failed. So, also, two new nodes
+    # for each kind of failure.
+    return str(line["err"]).partition("; again: ")[0]
 
-    monkeypatch.setattr(link_module, "DIAL_S", 1.5)
+
+# Two real computers, 2026-12-29: the page said "does not answer" and the log said
+# nothing. Every kind of failure must be told from the others.
+
+
+@pytest.mark.trio
+async def test_the_log_says_that_the_port_is_closed(home: Path) -> None:
     async with _two(home) as (a, b):
         line = await _failed_pairing(a, b, addrs=[f"127.0.0.1:{_free_port()}"])
-        assert line["err"] == "connect: ConnectionRefusedError ECONNREFUSED"
+        assert _first(line) == "connect: ConnectionRefusedError ECONNREFUSED"
 
-        line = await _failed_pairing(a, b, did=Identity.generate("other").did)
-        assert line["err"].startswith("connect: ") and "Errno" not in line["err"]
-        assert "ECONNREFUSED" not in line["err"] and "TooSlowError" not in line["err"]
 
+@pytest.mark.trio
+async def test_the_log_says_that_the_system_found_no_way(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def denied(*_a: Any, **_kw: Any) -> None:  # wrapped as trio does
+        no = OSError(errno.EHOSTUNREACH, "No route to host")
+        raise OSError("all attempts failed") from ExceptionGroup("all attempts failed", [no])
+
+    async with _two(home) as (a, b):
+        monkeypatch.setattr(trio, "open_tcp_stream", denied)
+        assert _first(await _failed_pairing(a, b)) == "connect: OSError EHOSTUNREACH"
+
+
+@pytest.mark.trio
+async def test_the_log_says_that_nobody_replied(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(link_module, "DIAL_S", 1.5)
+    async with _two(home) as (a, b):
         [mute] = await trio.open_tcp_listeners(0, host="127.0.0.1")  # accepts, never speaks
         port = mute.socket.getsockname()[1]
         line = await _failed_pairing(a, b, addrs=[f"127.0.0.1:{port}"])
-        assert line["err"] == "connect: TooSlowError"
+        assert _first(line) == "connect: TooSlowError"
         await mute.aclose()
 
+
+@pytest.mark.trio
+async def test_the_log_says_that_it_is_another_node_or_an_old_code(home: Path) -> None:
+    async with _two(home) as (a, b):
+        line = await _failed_pairing(a, b, did=Identity.generate("other").did)
+        assert _first(line).startswith("connect: ")
+        assert "ECONNREFUSED" not in line["err"] and "TooSlowError" not in line["err"]
         line = await _failed_pairing(a, b, 409, secret="x" * 22)
         assert line["event"] == "pigeon.pair_refused"
 
-        # What the system answers when it denies the network, wrapped as trio does.
-        async def denied(*_a: Any, **_kw: Any) -> None:
-            no = OSError(errno.EHOSTUNREACH, "No route to host")
-            raise OSError("all attempts failed") from ExceptionGroup("all attempts failed", [no])
 
-        await a.service.link._libp2p.disconnect(  # type: ignore[union-attr]  # it is running
-            link_module.peer_id_of(b.node.identity.did)
-        )
-        monkeypatch.setattr(trio, "open_tcp_stream", denied)
-        line = await _failed_pairing(a, b)
-        assert line["err"] == "connect: OSError EHOSTUNREACH"
+@pytest.mark.trio
+async def test_the_log_says_why_a_question_did_not_get_there(home: Path) -> None:
+    async with _running(_settings(home, "a")) as a:
+        async with _running(_settings(home, "b")) as b:
+            await _pair(a, b)
+            addrs = b.service._addrs()
+        with capture_logs() as logs:
+            await a.ask(b)
+        [line] = [x for x in logs if x["event"] == "pigeon.unreachable"]
+        assert list(line["addrs"]) == addrs and "ECONNREFUSED" in line["err"]
+        assert SUBJECT not in repr(logs) and "goccia" not in repr(logs)
+
+
+def test_why_of_a_reply_that_is_not_a_message() -> None:
+    """`errors` is a method in pydantic, a list in the group of libp2p."""
+
+    with pytest.raises(ValidationError) as caught:
+        Hello(addrs="x")  # type: ignore[arg-type]  # wrong on purpose
+    assert why(caught.value) == "ValidationError"
 
 
 def test_why_does_not_repeat_texts_and_ends_with_a_loop() -> None:

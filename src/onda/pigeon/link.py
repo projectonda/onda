@@ -18,6 +18,7 @@ from libp2p import new_host
 from libp2p.abc import IHost, INetStream
 from libp2p.crypto.ed25519 import Ed25519PublicKey
 from libp2p.custom_types import TProtocol
+from libp2p.exceptions import MultiError
 from libp2p.network.stream.exceptions import StreamEOF
 from libp2p.peer.id import ID as PeerID
 from libp2p.peer.peerinfo import PeerInfo
@@ -63,12 +64,11 @@ def why(exc: BaseException) -> str:
         if isinstance(e, trio.TooSlowError):  # below it, only how trio stops a task
             found.append("TooSlowError")
             continue
-        # `exceptions` in a group of Python, `errors` in the one of libp2p.
-        inner = [
-            x
-            for x in (*getattr(e, "exceptions", ()), *getattr(e, "errors", ()))
-            if isinstance(x, BaseException)
-        ]
+        inner: list[BaseException] = []
+        if isinstance(e, BaseExceptionGroup):
+            inner.extend(e.exceptions)
+        elif isinstance(e, MultiError):  # the group of libp2p
+            inner.extend(e.errors)
         before = e.__cause__ or (None if e.__suppress_context__ else e.__context__)
         if before is not None:
             inner.append(before)
