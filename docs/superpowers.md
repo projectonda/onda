@@ -30,7 +30,7 @@ A choice of model like the one of OpenRouter, reusing what exists: the
 - What cannot be avoided, and the page must say: the service sees the question,
   the network address and the account that pays.
 
-*Candidate:* Qwen4-35B-A3B, open weights. It does not fit the 16 GB of the N150:
+*Candidate:* Qwen4-35B-A3B, open weights. It does not fit the 8 GB of the mini PC:
 the files for local use are about 19 to 36 GB, and the smallest ones lose quality.
 On OpenRouter it is listed at $0.02 per million tokens read and $0.15 per million
 written. The list also has a variant marked `tee` (the provider says that it
