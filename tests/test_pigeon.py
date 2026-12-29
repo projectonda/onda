@@ -739,9 +739,9 @@ async def test_on_a_mac_the_page_names_the_permission(
             m.setattr(trio, "open_tcp_stream", denied)
             r = await a.post("/pair", 502, name="Ada", code=code)
             assert r["error"] == ("pigeon_no_way_mac" if mac else "pigeon_unreachable")
-            # Paired from the other side, as on the real Mac; then a restart of b.
-            a.service.store.add_peer(b.node.identity.did, "Bea", b.service._addrs())
-            b.service.store.add_peer(a.node.identity.did, "Ada", a.service._addrs())
+            # A node already paired. Another one: see `_first`.
+            other = Identity.generate("other").did
+            a.service.store.add_peer(other, "Carlo", ["127.0.0.1:1"])
             assert (await a.state())["no_way_mac"] is False
             await a.service.send_waiting(hello=True)
             assert (await a.state())["no_way_mac"] is mac
