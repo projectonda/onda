@@ -46,7 +46,7 @@ entry that talks about removing existing behavior should be very rare.
   its prompt, and the owner was not asked. Now it is dropped without a reply: no
   model, no memory. There is no setting to go back. `onda ask` still sends, and
   nodes of older versions still answer it; `onda recv` is always empty.
-* **Version is now `0.3.0.dev4`**, for the fifth pre-release.
+* **Version is now `0.3.0.dev5`**, for the sixth pre-release.
 * **`onda info` says if the network is on** (`network`: "off: reachable from this
   computer only, not announced"). The `enable_internet`, `enable_lan`, ... flags
   are shown only in transport mode `v2`, the only one that reads them: in `v1`

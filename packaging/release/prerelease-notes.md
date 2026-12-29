@@ -10,9 +10,10 @@ What it does, where things are, how to update: [docs/install.md](https://github.
 
 ### New in this one
 
-- **The QR code in the terminal is drawn in another way**: a real iPhone could not read the previous one. It is larger: enlarge the window to at least 74 columns by 42 rows before you start. In a smaller one the installer shows the address and the setup code to type instead.
+- **The Piccione: a question to another Onda on your home network.** Two nodes are paired with a code. The question waits for the person: yes, no or not now. After a yes they write how it ended, see exactly what will leave and confirm; the signed answer stays on both nodes. No model takes part. It is **off**: to turn it on, on both computers, add `ONDA_PIGEON_ENABLED=true` to `~/.onda/onda.env` and restart Onda. How it works and its limits: [docs/v0.3-pigeon.md](https://github.com/projectonda/onda/blob/v@VERSION@/docs/v0.3-pigeon.md).
+- **A node no longer answers other nodes by itself**, whatever the settings.
 
-From the previous ones: the **"Remember" button** under each of your messages, **Your projects**, **What I know about you**, a chat that uses them, and conversations kept on your computer until you delete them.
+From the previous ones: the QR code for the phone, the **"Remember" button** under each of your messages, **Your projects**, **What I know about you**, a chat that uses them, and conversations kept on your computer until you delete them.
 
 - Not there yet: memory that writes itself after a conversation.
 
@@ -21,6 +22,7 @@ From the previous ones: the **"Remember" button** under each of your messages, *
 - These same files, by the automatic test, on Linux x86_64, Linux ARM, Intel Mac and Apple Silicon: install, first answer in chat, update, uninstall. The test uses a fake Ollama.
 - By hand, with an earlier pre-release: from the command to the first answer in 2 minutes and 7 seconds, on an Intel Mac with `qwen2.5:3b`; the QR code with a real iPhone, once the setup was done.
 - By hand, with `v0.3.0.dev4`, on a clean Debian 13.8 (Intel N150, Wi-Fi): from the command to the first answer in 2 minutes and 48 seconds with `qwen2.5:3b`; the QR code with the setup code, read by a real iPhone from the macOS Terminal.
+- **The Piccione** only by the automatic test, with real nodes on one computer: **not yet between two computers.**
 - **On Apple Silicon only the automatic test has run:** nobody has tried it by hand yet.
 
 ### Checking the files
