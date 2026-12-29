@@ -44,6 +44,12 @@ class Unreachable(Exception):
     Its text says at which step and why, for the log: see `why`.
     """
 
+    @property
+    def no_way(self) -> bool:
+        """The system itself said that there is no way to get there."""
+
+        return "EHOSTUNREACH" in str(self)
+
 
 def why(exc: BaseException) -> str:
     """The first causes, such as `ConnectionRefusedError ECONNREFUSED`.

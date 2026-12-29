@@ -12,6 +12,7 @@ import hmac
 import ipaddress
 import secrets
 import sqlite3
+import sys
 import time
 from collections import Counter
 from collections.abc import Callable, Collection
@@ -55,6 +56,9 @@ T = TypeVar("T")
 CODE_LIFE_S = 600.0
 RETRY_S = 60.0
 HELLO_EVERY = 15  # rounds of RETRY_S
+# Here "no way" can be the "Local Network" permission of macOS, which does not say
+# so: seen on a real Mac, docs/v0.3-pigeon.md. A computer that is off looks the same.
+ON_MAC = sys.platform == "darwin"
 
 
 class PigeonError(Exception):
@@ -104,6 +108,7 @@ class PigeonService:
         # In RAM only: a restart cancels a code nobody has used.
         self._code: _OpenCode | None = None
         self._sending = trio.Lock()
+        self._no_way: set[str] = set()  # the peers for which macOS may be in the way
 
     def close(self) -> None:
         self.store.close()
@@ -240,7 +245,12 @@ class PigeonService:
             reply = await self.link.exchange(peer.did, peer.addrs, self._message(peer.did, body))
         except Unreachable as exc:
             log.info("pigeon.unreachable", to_did=peer.did, addrs=peer.addrs, err=str(exc))
+            if ON_MAC and exc.no_way:
+                self._no_way.add(peer.did)
+            else:
+                self._no_way.discard(peer.did)
             return False
+        self._no_way.discard(peer.did)
         try:
             return None if reply is None else reply.parsed()
         except ValueError:
@@ -276,6 +286,9 @@ class PigeonService:
     async def _send_to(self, peer: Peer, hello: bool) -> None:
         try:
             told = await self._send_all(peer)
+            # After "no way", every round: the page stops saying it soon after the
+            # owner has given the permission.
+            hello = hello or peer.did in self._no_way
             if told == 0 and hello and (addrs := self._addrs()):
                 await self._tell(peer, Hello(addrs=addrs))
         except Exception as exc:  # whatever it is, the other peers go on
@@ -354,6 +367,7 @@ class PigeonService:
         sent = await self._work(self.store.questions, "out")
         return {
             "running": self.link.running,
+            "no_way_mac": any(p.did in self._no_way for p in peers),
             "name": await self._work(self.store.my_name),
             "peers": [
                 {"did": p.did, "name": names.get(p.did, p.name), "paired_at": p.paired_at} for p in peers
@@ -403,7 +417,8 @@ class PigeonService:
         except Unreachable as exc:
             # The page can only say "it does not answer": the reason is here.
             log.warning("pigeon.pair_failed", with_did=code.did, addrs=code.addrs, err=str(exc))
-            raise PigeonError(502, "pigeon_unreachable") from None
+            blocked = ON_MAC and exc.no_way
+            raise PigeonError(502, "pigeon_no_way_mac" if blocked else "pigeon_unreachable") from None
         try:
             body = None if reply is None else reply.parsed()
         except ValueError:

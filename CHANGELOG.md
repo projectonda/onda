@@ -46,6 +46,9 @@ entry that talks about removing existing behavior should be very rare.
   its prompt, and the owner was not asked. Now it is dropped without a reply: no
   model, no memory. There is no setting to go back. `onda ask` still sends, and
   nodes of older versions still answer it; `onda recv` is always empty.
+* **Piccione, on a Mac: the page names the "Local Network" permission** when macOS
+  says that there is no way to the other node, in the pairing and above the
+  questions. Seen on a real Mac, where the entry already on was another Python's.
 * **Piccione: the log says why a node was not reached** (`pigeon.pair_failed`,
   `pigeon.pair_refused`, `pigeon.unreachable`; `docs/v0.3-pigeon.md`). A pairing
   that failed left nothing in the log, and the other failures only a generic name.
