@@ -130,7 +130,7 @@ def short_home(tmp_path: Path) -> Path:
 
 
 @pytest.mark.requires_libp2p
-def test_two_nodes_exchange_signed_task(short_home: Path) -> None:
+def test_two_nodes_meet_and_a_question_gets_no_automatic_answer(short_home: Path) -> None:
     home = short_home / "h"
     home.mkdir()
 
@@ -173,18 +173,12 @@ def test_two_nodes_exchange_signed_task(short_home: Path) -> None:
             result = _ipc_call(
                 sock_a, "ask", {"prompt": "Come si coltiva il pomodoro?"}
             )
-            answers = result["answers"]
-            assert answers, "expected at least one answer"
-
-            answer = answers[0]
-            # echo backend embeds the user prompt so we can assert flow.
-            assert "pomodoro" in answer["answer"]
-            assert answer["from_did"].startswith("did:key:z")
-            assert answer["from_name"] == "bob"
-
-            # Bob should also have recorded receipt.
-            recv = _ipc_call(sock_b, "recv")["tasks"]
-            assert recv and recv[0]["prompt"].startswith("Come si coltiva")
+            # Until v0.3 Bob's model answered here, with Bob's memory in its
+            # prompt. Now a question waits for a person: nothing comes back.
+            assert result["answers"] == []
+            assert _ipc_call(sock_b, "recv")["tasks"] == []
+            # Dropped, not crashed.
+            assert _ipc_call(sock_b, "info")["name"] == "bob"
         finally:
             proc_b.terminate()
             try:

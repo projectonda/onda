@@ -11,7 +11,7 @@ Onda is the **reference implementation**, in Python. It is intentionally readabl
 
 ## Current versions
 
-**v0.1** (default, `transport_mode=v1`): single libp2p host with TCP + manual bootstrap + mDNS. The minimum viable thing — two nodes find each other on a LAN, exchange a signed task, and respond using local LLM inference.
+**v0.1** (default, `transport_mode=v1`): single libp2p host with TCP + manual bootstrap + mDNS. The minimum viable thing — two nodes find each other on a LAN, exchange a signed task. Up to v0.2 the other node answered it with its local LLM; since v0.3 a node never answers by itself.
 
 **v0.2** (`transport_mode=v2`): multi-transport stack with priority-based fallback, behind a `TransportManager`. Adds:
 
@@ -36,7 +36,7 @@ See [`CHANGELOG.md`](CHANGELOG.md) and [`docs/network-architecture.md`](docs/net
 - A **CLI** (`onda ask`, `onda remember`, `onda peers`, `onda recv`, `onda info`) that talks to the running node over the IPC socket.
 - A **JSON-LD-shaped envelope** (`@context`, `@type`, `from`, `to`, `body`, `signature`) for every inter-node message, signed with the sender's DID key. Receivers verify the signature *before* doing anything else.
 - An **opt-in NaCl-box (X25519)** layer for end-to-end payload encryption between specific peers, on top of libp2p's Noise channel.
-- A **local SQLite memory** so a node can answer questions using its owner's private knowledge, without that knowledge ever leaving the node.
+- A **local SQLite memory** of its owner's private knowledge, for the owner's own chat. Since v0.3 it is never used to answer other nodes.
 
 Out of scope for v0.1 (explicitly): web UI, multi-hop routing, persistent peer discovery beyond mDNS+bootstrap, federated learning, cross-node sharded memory, auth beyond DID signatures.
 
@@ -162,14 +162,7 @@ onda remember --name pietro \
 onda ask --name leonardo "Come si coltiva il pomodoro a Mazara del Vallo?"
 ```
 
-You should see something like:
-
-```
---- Risposta da did:key:z6MkpQK7… ('pietro') ---
-La coltivazione del pomodoro a Mazara del Vallo …
-```
-
-The CLI prints the responder's full DID. The signature has already been verified by Leonardo's node — if it had been tampered with in transit, the response would have been silently dropped.
+In v0.1 and v0.2 Pietro's model answered by itself, using Pietro's memory. **Since v0.3 it does not**: a question from another node is dropped, and the command prints `(no answers received)`. Questions that wait for a person, between nodes paired by their owners, are the next step.
 
 ## Configuration
 

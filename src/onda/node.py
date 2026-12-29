@@ -15,7 +15,6 @@ that turns a TaskRequest into an LLM call.
 
 from __future__ import annotations
 
-import time
 from collections import deque
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
@@ -27,7 +26,7 @@ from .config import OndaSettings
 from .identity import Identity
 from .interview import Interview, InterviewError
 from .ipc import IPCError, IPCServer
-from .llm import LLMBackend, build_prompt, make_backend, preflight_endpoint
+from .llm import LLMBackend, make_backend, preflight_endpoint
 from .llm_guard import LLMEndpointBlocked
 from .log import get_logger
 from .memory import MemoryStore
@@ -117,6 +116,7 @@ class Node:
         self._register_ipc_methods()
 
         # Bounded ring of recently-handled inbound TaskRequests for `recv`.
+        # Empty since v0.3: no TaskRequest is handled (see _handle_task_request).
         self._recv_log: deque[HandledTask] = deque(maxlen=128)
 
     # ---- Lifecycle ---------------------------------------------------
@@ -308,7 +308,7 @@ class Node:
                     return None
                 # The inner envelope is the original task request from the
                 # ORIGINAL author. Re-dispatch it to ourselves so the rest
-                # of the pipeline (LLM, recv log) treats it identically to
+                # of the pipeline treats it identically to
                 # a direct delivery.
                 return await self._on_envelope_v2(inner, peer)
 
@@ -326,69 +326,18 @@ class Node:
 
     async def _handle_task_request(
         self, env: Envelope, peer: PeerHandle
-    ) -> Envelope:
-        try:
-            req = env.parsed_body(self.identity)
-            assert isinstance(req, TaskRequestBody)
-        except Exception as exc:
-            log.warning("task.parse_failed", err=str(exc))
-            return self._build_error_response(env, error=f"bad_request: {exc}")
+    ) -> Envelope | None:
+        """A question from another node: dropped, without a reply.
 
-        log.info(
-            "task.received",
-            from_did=env.sender,
-            from_name=peer.name,
-            prompt_chars=len(req.prompt),
-        )
+        Until v0.3 the model answered it, with the whole memory in its prompt,
+        and nobody was asked. A question must wait for a person: the network on
+        is not a permission to answer. The body is not even read, and there is no
+        error to send back: whoever asks cannot tell a refusal from a node that
+        does not know this message. On purpose there is no setting to go back.
+        """
 
-        try:
-            system = build_prompt(
-                owner_name=self.identity.name,
-                memory=self.memory,
-                settings=self.settings,
-            )
-            answer = await self.llm.complete(
-                system=system, user=req.prompt, max_tokens=req.max_tokens
-            )
-        except Exception as exc:
-            log.exception("task.llm_failed")
-            return self._build_error_response(env, error=f"llm_error: {exc}")
-
-        self._recv_log.append(
-            HandledTask(
-                received_at=time.time(),
-                sender_did=env.sender,
-                sender_name=peer.name,
-                prompt=req.prompt,
-                answer=answer,
-            )
-        )
-
-        body = TaskResponseBody(
-            in_reply_to=env.id,
-            answer=answer,
-            responder_name=self.identity.name,
-        )
-        return Envelope.build(
-            identity=self.identity,
-            msg_type=MessageType.TASK_RESPONSE,
-            body=body,
-            recipient=env.sender,
-        )
-
-    def _build_error_response(self, req_env: Envelope, *, error: str) -> Envelope:
-        body = TaskResponseBody(
-            in_reply_to=req_env.id,
-            answer="",
-            responder_name=self.identity.name,
-            error=error,
-        )
-        return Envelope.build(
-            identity=self.identity,
-            msg_type=MessageType.TASK_RESPONSE,
-            body=body,
-            recipient=req_env.sender,
-        )
+        log.info("task.dropped", from_did=env.sender)
+        return None
 
     # ---- IPC method registration ------------------------------------
 

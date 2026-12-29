@@ -5,8 +5,8 @@
 #   1. Start node A ("leonardo") on port 9001
 #   2. Start node B ("pietro") on port 9002, bootstrapped to A
 #   3. Pre-load B's memory with a fragment about Sicilian tomatoes
-#   4. Ask A a question; A relays it to B; B answers via local Ollama;
-#      A receives the signed response and prints attribution.
+#   4. Ask A a question; A relays it to B; B drops it. Since v0.3 a node
+#      does not answer by itself: a question waits for a person.
 #
 # Requirements: Ollama running locally with `llama3.2:3b` pulled.
 # Override the model with ONDA_OLLAMA_MODEL=mistral:7b ./demo_two_nodes.sh
@@ -87,7 +87,8 @@ trapianto in campo aperto a fine aprile."
 sleep 2
 
 echo ">>> Leonardo asks Pietro a question …"
-$ONDA_BIN ask --name leonardo "Come si coltiva il pomodoro a Mazara del Vallo?"
+# No answer is the expected result, and `onda ask` reports it as exit code 1.
+$ONDA_BIN ask --name leonardo "Come si coltiva il pomodoro a Mazara del Vallo?" || [[ $? -eq 1 ]]
 
 echo
 echo ">>> Pietro's recv log:"

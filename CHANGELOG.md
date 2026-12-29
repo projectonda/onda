@@ -34,6 +34,11 @@ entry that talks about removing existing behavior should be very rare.
 
 ### Changed
 
+* **A node no longer answers other nodes by itself.** Until now, with the network
+  on, a question from any node was answered by the model with the whole memory in
+  its prompt, and the owner was not asked. Now it is dropped without a reply: no
+  model, no memory. There is no setting to go back. `onda ask` still sends, and
+  nodes of older versions still answer it; `onda recv` is always empty.
 * **Version is now `0.3.0.dev4`**, for the fifth pre-release.
 * **`onda info` says if the network is on** (`network`: "off: reachable from this
   computer only, not announced"). The `enable_internet`, `enable_lan`, ... flags
