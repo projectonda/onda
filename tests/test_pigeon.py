@@ -533,6 +533,22 @@ def test_the_file_is_private_and_opens_again(tmp_path: Path) -> None:
     store.close()
 
 
+@pytest.mark.trio
+async def test_an_address_that_is_not_a_home_one_is_explained(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ident = Identity.load_or_create(name="a", path=home / "a" / "identity.json")
+    monkeypatch.setattr(Link, "running", property(lambda _: True))
+    for host, found in (("8.8.8.8", None), ("0.0.0.0", "8.8.8.8"), ("0.0.0.0", None)):
+        monkeypatch.setattr(service_module, "lan_address", lambda found=found: found)
+        service = PigeonService(_settings(home, "a", pigeon_host=host), ident)
+        service.store.add_peer("did:key:x", "Ada", ["10.0.0.1:1"])
+        await service.send_waiting(hello=True)  # nothing to say, and no error
+        with pytest.raises(service_module.PigeonError, match="pigeon_no_network"):
+            await service.new_code({"name": "Ada"})
+        service.close()
+
+
 def test_off_unless_asked_for(home: Path) -> None:
     fields = OndaSettings.model_fields
     assert fields["pigeon_enabled"].default is False

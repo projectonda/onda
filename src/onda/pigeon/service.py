@@ -36,6 +36,7 @@ from .messages import (
     Pair,
     Paired,
     Question,
+    split_addr,
     tidy,
 )
 from .store import Peer, PigeonStore, StoredQuestion
@@ -128,10 +129,15 @@ class PigeonService:
         host = self.settings.pigeon_host
         if ipaddress.IPv4Address(host).is_unspecified:
             found = lan_address()
-            if found is None or not ipaddress.IPv4Address(found).is_private:
+            if found is None:
                 return []
             host = found
-        return [f"{host}:{self.settings.pigeon_port}"]
+        addr = f"{host}:{self.settings.pigeon_port}"
+        try:
+            split_addr(addr)  # the rule the other node will apply
+        except ValueError:
+            return []
+        return [addr]
 
     # ---- From other nodes --------------------------------------------------------------
 
