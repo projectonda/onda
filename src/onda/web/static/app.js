@@ -1048,6 +1048,7 @@
     }
     if (!$("#pigeon-name").value) $("#pigeon-name").value = r.data.name;
     $("#pigeon-stopped").hidden = r.data.running;
+    $("#pigeon-no-way").hidden = !r.data.no_way_mac;
     $("#pigeon-empty").hidden = received.length > 0;
     $("#pigeon-received").replaceChildren(...received.map(receivedCard));
     $("#pigeon-answers-box").hidden = r.data.answers.length === 0;

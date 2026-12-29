@@ -713,17 +713,60 @@ async def test_the_log_says_that_the_port_is_closed(home: Path) -> None:
         assert _first(line) == "connect: ConnectionRefusedError ECONNREFUSED"
 
 
+async def denied(*_a: Any, **_kw: Any) -> None:  # wrapped as trio does
+    no = OSError(errno.EHOSTUNREACH, "No route to host")
+    raise OSError("all attempts failed") from ExceptionGroup("all attempts failed", [no])
+
+
 @pytest.mark.trio
 async def test_the_log_says_that_the_system_found_no_way(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def denied(*_a: Any, **_kw: Any) -> None:  # wrapped as trio does
-        no = OSError(errno.EHOSTUNREACH, "No route to host")
-        raise OSError("all attempts failed") from ExceptionGroup("all attempts failed", [no])
-
     async with _two(home) as (a, b):
         monkeypatch.setattr(trio, "open_tcp_stream", denied)
         assert _first(await _failed_pairing(a, b)) == "connect: OSError EHOSTUNREACH"
+
+
+@pytest.mark.trio
+@pytest.mark.parametrize("mac", [True, False])
+async def test_on_a_mac_the_page_names_the_permission(
+    home: Path, monkeypatch: pytest.MonkeyPatch, mac: bool
+) -> None:
+    monkeypatch.setattr(service_module, "ON_MAC", mac)
+    async with _two(home) as (a, b):
+        code = (await b.post("/code", name="Bea"))["code"]
+        with monkeypatch.context() as m:
+            m.setattr(trio, "open_tcp_stream", denied)
+            r = await a.post("/pair", 502, name="Ada", code=code)
+            assert r["error"] == ("pigeon_no_way_mac" if mac else "pigeon_unreachable")
+            # A node already paired. Another one: see `_first`.
+            other = Identity.generate("other").did
+            a.service.store.add_peer(other, "Carlo", ["127.0.0.1:1"])
+            assert (await a.state())["no_way_mac"] is False
+            await a.service.send_waiting(hello=True)
+            assert (await a.state())["no_way_mac"] is mac
+
+
+@pytest.mark.trio
+async def test_the_page_stops_saying_it_when_the_permission_is_given(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(service_module, "ON_MAC", True)
+    async with _running(_settings(home, "a")) as a:
+        peer = Identity.generate("b").did
+        a.service.store.add_peer(peer, "Bea", ["127.0.0.1:1"])
+        replies: list[Any] = [Unreachable("connect: OSError EHOSTUNREACH"), None]
+
+        async def exchange(*_a: Any) -> None:
+            reply = replies.pop(0)
+            if reply is not None:
+                raise reply
+
+        monkeypatch.setattr(a.service.link, "exchange", exchange)
+        await a.service.send_waiting(hello=True)
+        assert (await a.state())["no_way_mac"] is True
+        await a.service.send_waiting()  # no hello due, nothing waiting: it tries all the same
+        assert (await a.state())["no_way_mac"] is False and replies == []
 
 
 @pytest.mark.trio
