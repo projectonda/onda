@@ -73,9 +73,11 @@ echo ">>> Leonardo's peer list:"
 ONDA_HOME_DIR="$HOME_DIR" $ONDA_BIN peers --name leonardo
 
 echo ">>> Asking Pietro a question…"
+# Since v0.3 a node does not answer by itself: no answer (exit code 1) is the
+# expected result here. What this demo shows is the discovery.
 ONDA_HOME_DIR="$HOME_DIR" $ONDA_BIN ask --name leonardo \
     "Cosa fai con il pomodoro quando arriva lo scirocco?" \
-    --max-tokens 200
+    --max-tokens 200 || [[ $? -eq 1 ]]
 
 echo
 echo ">>> Done. Notice that NO bootstrap multiaddr was passed; discovery"

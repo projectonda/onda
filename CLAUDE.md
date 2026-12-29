@@ -34,7 +34,9 @@ Milestones, in order:
 M5 (ISO image) is **PARKED**.
 
 Out of scope for v0.3 (they come in v0.4): questions to other nodes,
-sharing, the map of competences, cloud models.
+sharing, the map of competences, cloud models. **One exception, decided by
+Leonardo on 2026-12-29: the milestone "Piccione"** (section (f) below). Code
+is otherwise paused: only the Piccione is worked on until it is done.
 
 Design records: `docs/v0.3-spike.md`, `docs/v0.3-m2.md`,
 `docs/v0.3-m2-web.md`, `docs/packaging.md`, `docs/pr-review.md`.
@@ -258,6 +260,44 @@ systemd unit, major dependency updates. The paths are in
     - **PASS:** it finds and reports a new page published after the Voyager
       was created (test with a fake server); no notification when there is
       nothing new; it resumes after a restart.
+
+(f) **Milestone "Piccione"** (Leonardo, 2026-12-29; in the code: `pigeon`).
+    The only work in progress. Goal: a question goes from one Onda node to
+    another on the home network, waits for a person, and the answer stays as a
+    trace ("traccia"). **No model anywhere in the flow.** Three PRs, in order:
+    1. **The node no longer answers by itself.** With the network on,
+       `_handle_task_request` answered without asking. A request from a peer
+       must not call the model nor read the owner's memory.
+    2. **Question between paired nodes.**
+       - Explicit pairing; requests from strangers are dropped in silence.
+       - From the web UI: subject + problem, choose the peer, send.
+       - Who receives sees it in "Domande per te" (questions for you): Sì /
+         No / Non ora (yes / no / not now).
+       - With No or Non ora nothing leaves the node.
+       - A limit on the questions waiting from each peer.
+    3. **Answer and trace.**
+       - After the Sì: "com'era finita?" (how did it end?) + state (risolto /
+         aggirato / aperto: solved / worked around / open).
+       - Preview of the exact text, with a warning that it will stay; then a
+         confirmation.
+       - The answer is signed; who asked and the author both store it.
+       - Same question (subject and problem identical, normalised) from a
+         paired peer: the author's node gives the trace back by itself.
+       - The author can withdraw it: it is no longer given; peers are told as
+         far as possible, saying that copies already received may remain.
+    Rules:
+    - Network off by default; the Piccione is switched on explicitly.
+    - Received text is untrusted data: never a `stated` entry, never in a
+      prompt.
+    - Out of scope: relay, phone, notifications, matching by similarity,
+      import, Voyager, forum.
+    - **PASS (automatic test with two nodes):**
+      1. A asks B, B says Sì, A receives the signed answer.
+      2. With No, Non ora or no action, no answer leaves B.
+      3. At the second identical question A receives the trace and nothing
+         appears to B.
+      4. After the withdrawal the trace is no longer given.
+      5. A peer that is not paired gets nothing.
 
 Open items outside this list: verify M1 and the web UI on the N150 with a
 real phone (#13: `http://<box-ip>:7466`, argon2id time, a real model's test

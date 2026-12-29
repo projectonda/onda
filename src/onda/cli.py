@@ -285,7 +285,10 @@ def peers(
     _print_json(result)
 
 
-@app.command(help="List recent inbound tasks the daemon has answered.")
+@app.command(
+    help="List recent inbound tasks the daemon has answered. Always empty since "
+    "v0.3: a node does not answer other nodes by itself."
+)
 def recv(
     ctx: typer.Context,
     name: Annotated[str, typer.Option("--name", help="Which daemon to use.")] = "default",
