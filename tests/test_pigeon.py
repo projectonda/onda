@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ast
 import base64
+import errno
 import json
 import re
 import shutil
@@ -24,14 +25,16 @@ import httpx
 import pytest
 import trio
 from pydantic import ValidationError
+from structlog.testing import capture_logs
 
 import onda.pigeon
 from onda.config import OndaSettings
 from onda.crypto import sign_payload
 from onda.identity import Identity
 from onda.node import Node
+from onda.pigeon import link as link_module
 from onda.pigeon import service as service_module
-from onda.pigeon.link import Link, Unreachable
+from onda.pigeon.link import Link, Unreachable, why
 from onda.pigeon.messages import (
     Answer,
     Code,
@@ -675,6 +678,110 @@ async def test_whoever_answers_must_have_the_key_in_the_code(home: Path) -> None
         code = Code(did=other, addrs=b.service._addrs(), secret=b.service._code.secret)
         await a.post("/pair", 502, name="Ada", code=code.to_text())
         assert (await a.state())["peers"] == [] and (await b.state())["peers"] == []
+
+
+async def _failed_pairing(a: Box, b: Box, status: int = 502, **change: Any) -> Any:
+    """What the log of `a` says after a pairing that does not succeed."""
+
+    await b.post("/code", name="Bea")
+    assert b.service._code is not None
+    secret = b.service._code.secret
+    fields = {"did": b.node.identity.did, "addrs": b.service._addrs(), "secret": secret, **change}
+    with capture_logs() as logs:
+        await a.post("/pair", status, name="Ada", code=Code(**fields).to_text())
+    assert secret not in repr(logs)
+    [line] = [x for x in logs if x["event"].startswith("pigeon.pair_")]
+    assert line["addrs"] == fields["addrs"] and line["with_did"] == fields["did"]
+    return line
+
+
+def _first(line: Any) -> str:
+    # Then there is a second try: libp2p 0.6 (the installer) dials again, newer
+    # ones refuse for a while a node that has just failed. So, also, two new nodes
+    # for each kind of failure.
+    return str(line["err"]).partition("; again: ")[0]
+
+
+# Two real computers, 2026-12-29: the page said "does not answer" and the log said
+# nothing. Every kind of failure must be told from the others.
+
+
+@pytest.mark.trio
+async def test_the_log_says_that_the_port_is_closed(home: Path) -> None:
+    async with _two(home) as (a, b):
+        line = await _failed_pairing(a, b, addrs=[f"127.0.0.1:{_free_port()}"])
+        assert _first(line) == "connect: ConnectionRefusedError ECONNREFUSED"
+
+
+@pytest.mark.trio
+async def test_the_log_says_that_the_system_found_no_way(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def denied(*_a: Any, **_kw: Any) -> None:  # wrapped as trio does
+        no = OSError(errno.EHOSTUNREACH, "No route to host")
+        raise OSError("all attempts failed") from ExceptionGroup("all attempts failed", [no])
+
+    async with _two(home) as (a, b):
+        monkeypatch.setattr(trio, "open_tcp_stream", denied)
+        assert _first(await _failed_pairing(a, b)) == "connect: OSError EHOSTUNREACH"
+
+
+@pytest.mark.trio
+async def test_the_log_says_that_nobody_replied(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(link_module, "DIAL_S", 1.5)
+    async with _two(home) as (a, b):
+        [mute] = await trio.open_tcp_listeners(0, host="127.0.0.1")  # accepts, never speaks
+        port = mute.socket.getsockname()[1]
+        line = await _failed_pairing(a, b, addrs=[f"127.0.0.1:{port}"])
+        assert _first(line) == "connect: TooSlowError"
+        await mute.aclose()
+
+
+@pytest.mark.trio
+async def test_the_log_says_that_it_is_another_node_or_an_old_code(home: Path) -> None:
+    async with _two(home) as (a, b):
+        line = await _failed_pairing(a, b, did=Identity.generate("other").did)
+        assert _first(line).startswith("connect: ")
+        assert "ECONNREFUSED" not in line["err"] and "TooSlowError" not in line["err"]
+        line = await _failed_pairing(a, b, 409, secret="x" * 22)
+        assert line["event"] == "pigeon.pair_refused"
+
+
+@pytest.mark.trio
+async def test_the_log_says_why_a_question_did_not_get_there(home: Path) -> None:
+    async with _running(_settings(home, "a")) as a:
+        async with _running(_settings(home, "b")) as b:
+            await _pair(a, b)
+            addrs = b.service._addrs()
+        with capture_logs() as logs:
+            await a.ask(b)
+        [line] = [x for x in logs if x["event"] == "pigeon.unreachable"]
+        assert list(line["addrs"]) == addrs and "ECONNREFUSED" in line["err"]
+        assert SUBJECT not in repr(logs) and "goccia" not in repr(logs)
+
+
+@pytest.mark.trio
+async def test_no_text_of_an_error_goes_in_the_log(home: Path) -> None:
+    async with _two(home) as (a, b):
+        message = Message.build(a.node.identity, b.node.identity.did, Hello(addrs=[]))
+        with pytest.raises(Unreachable) as caught:
+            await a.service.link.exchange(b.node.identity.did, ["8.8.8.8:1"], message)
+        assert str(caught.value) == "prepare: ValueError"
+
+
+def test_why_of_a_reply_that_is_not_a_message() -> None:
+    """`errors` is a method in pydantic, a list in the group of libp2p."""
+
+    with pytest.raises(ValidationError) as caught:
+        Hello(addrs="x")  # type: ignore[arg-type]  # wrong on purpose
+    assert why(caught.value) == "ValidationError"
+
+
+def test_why_does_not_repeat_texts_and_ends_with_a_loop() -> None:
+    a, b = ValueError("a secret"), OSError(errno.ENETUNREACH, "a secret")
+    a.__cause__, b.__cause__ = b, a
+    assert why(a) == ""  # no first cause: nothing to say, but it ends
+    assert why(ExceptionGroup("x", [ValueError("a secret"), ValueError("b")])) == "ValueError"
 
 
 @pytest.mark.trio
