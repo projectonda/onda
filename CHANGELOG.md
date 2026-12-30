@@ -52,6 +52,10 @@ entry that talks about removing existing behavior should be very rare.
 * **Piccione: the log says why a node was not reached** (`pigeon.pair_failed`,
   `pigeon.pair_refused`, `pigeon.unreachable`; `docs/v0.3-pigeon.md`). A pairing
   that failed left nothing in the log, and the other failures only a generic name.
+* **The page asks for confirmation by itself**, not with the window of the browser
+  (`window.confirm`): Comet does not open it, and "No", "Withdraw" and every
+  "Delete" did nothing there. To delete a conversation there is now one question
+  instead of two, with a box, off, for the entries that came from it.
 * **Version is now `0.3.0.dev6`**, for the seventh pre-release.
 * **`onda info` says if the network is on** (`network`: "off: reachable from this
   computer only, not announced"). The `enable_internet`, `enable_lan`, ... flags

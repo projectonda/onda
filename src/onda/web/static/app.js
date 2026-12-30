@@ -117,6 +117,36 @@
     window.scrollTo(0, 0);
   }
 
+  // ---- Asking before an action ----------------------------------------------------
+  // In the page: some browsers do not open their own window for this, and answer "no"
+  // for the owner without saying so. Gives null (cancelled) or { checked }.
+
+  function ask(text, yes, option) {
+    const box = $("#ask");
+    $("#ask-text").textContent = text;
+    $("#ask-yes").textContent = t(yes);
+    $("#ask-check").checked = false;
+    $("#ask-option-text").textContent = option || "";
+    $("#ask-option").hidden = !option;
+    box.returnValue = "";
+    const opened = Date.now();
+    return new Promise((resolve) => {
+      // Closed in any other way (Cancel, Esc, back on the phone): no.
+      box.onclose = () => resolve(box.returnValue === "yes" ? { checked: $("#ask-check").checked } : null);
+      $("#ask-cancel").onclick = () => box.close("");
+      // The second tap of a double tap on the page must not confirm.
+      $("#ask-yes").onclick = () => Date.now() - opened > 400 && box.close("yes");
+      try {
+        box.showModal();
+      } catch (e) {
+        showError({ error: "no_dialog" });
+        resolve(null);
+      }
+    });
+  }
+
+  // ---- End of asking --------------------------------------------------------------
+
   async function busy(button, fn) {
     clearError();
     if (button) button.disabled = true;
@@ -672,10 +702,10 @@
       );
     }
     actions.append(
-      button("memory.delete", "danger", (b) => {
+      button("memory.delete", "danger", async (b) => {
         const linked = e.links.map(linkText).join("\n");
-        const ask = t("memory.confirm_entry") + (linked ? "\n\n" + t("memory.linked") + "\n" + linked : "");
-        if (window.confirm(ask)) change(b, "entries/" + e.id + "/delete", {}, reload);
+        const text = t("memory.confirm_entry") + (linked ? "\n\n" + t("memory.linked") + "\n" + linked : "");
+        if (await ask(text, "memory.delete")) change(b, "entries/" + e.id + "/delete", {}, reload);
       })
     );
     card.append(actions);
@@ -760,9 +790,11 @@
   }
 
   // Entries noted from a conversation stay, unless the owner wants them gone too.
-  function deleteChats(b, path, body, entries) {
-    if (!window.confirm(t(path === "delete" ? "history.confirm" : "history.confirm_all"))) return;
-    const with_entries = entries > 0 && window.confirm(t("history.confirm_entries", { n: entries }));
+  async function deleteChats(b, path, body, entries) {
+    const text = t(path === "delete" ? "history.confirm" : "history.confirm_all");
+    const answer = await ask(text, "memory.delete", entries > 0 ? t("history.with_entries", { n: entries }) : "");
+    if (!answer) return;
+    const with_entries = answer.checked;
     busy(b, async () => {
       const r = await api("POST", "/api/chat/" + path, { ...body, with_entries });
       return r.ok ? drawHistory(r.data.conversations) : showError(r.data);
@@ -840,8 +872,8 @@
     );
     if (q.value) {
       actions.append(
-        button("memory.delete", "danger", (b) => {
-          if (!window.confirm(t("memory.confirm_answer"))) return;
+        button("memory.delete", "danger", async (b) => {
+          if (!(await ask(t("memory.confirm_answer"), "memory.delete"))) return;
           change(b, "answers/" + q.id + "/delete", {}, async () => {
             // Deleted on purpose: do not ask again at the next login.
             await api("POST", "/api/interview/later", {});
@@ -870,8 +902,8 @@
         card.append(el("small", day(n.created_at)), el("p", n.content));
         const actions = el("div", undefined, "actions");
         actions.append(
-          button("memory.delete", "danger", (b) => {
-            if (window.confirm(t("memory.confirm_note"))) change(b, "notes/" + n.id + "/delete", {}, showAbout);
+          button("memory.delete", "danger", async (b) => {
+            if (await ask(t("memory.confirm_note"), "memory.delete")) change(b, "notes/" + n.id + "/delete", {}, showAbout);
           })
         );
         card.append(actions);
@@ -903,8 +935,8 @@
 
   function receivedCard(q) {
     const card = questionCard(q, { yes: "pigeon.said_yes", later: "pigeon.said_later" }[q.state]);
-    const choose = (choice) => (b) => {
-      if (choice === "no" && !window.confirm(t("pigeon.confirm_no"))) return;
+    const choose = (choice) => async (b) => {
+      if (choice === "no" && !(await ask(t("pigeon.confirm_no"), "pigeon.no"))) return;
       pigeonDo(b, "questions/" + q.id + "/decide", { choice });
     };
     const actions = card.lastChild;
@@ -991,8 +1023,8 @@
     if (names("unsent")) card.append(el("small", t("pigeon.not_given", { names: names("unsent") })));
     const actions = el("div", undefined, "actions");
     actions.append(
-      button("pigeon.withdraw", "danger", (b) => {
-        if (!window.confirm(t("pigeon.confirm_withdraw"))) return;
+      button("pigeon.withdraw", "danger", async (b) => {
+        if (!(await ask(t("pigeon.confirm_withdraw"), "pigeon.withdraw"))) return;
         pigeonDo(b, "answers/withdraw", { id: a.id }, (r) => {
           const text = [t("pigeon.withdrawn")];
           if (r.told.length > 0) text.push(t("pigeon.told", { names: r.told.join(", ") }));
@@ -1019,8 +1051,8 @@
       card.lastChild.before(box);
     }
     card.lastChild.append(
-      button("memory.delete", "danger", (b) => {
-        if (window.confirm(t("pigeon.confirm_forget"))) pigeonDo(b, "questions/" + q.id + "/forget", {});
+      button("memory.delete", "danger", async (b) => {
+        if (await ask(t("pigeon.confirm_forget"), "memory.delete")) pigeonDo(b, "questions/" + q.id + "/forget", {});
       })
     );
     return card;
@@ -1030,8 +1062,8 @@
     const card = el("article", undefined, "server entry");
     card.append(el("h2", p.name), el("small", t("pigeon.since", { day: day(p.paired_at) })));
     card.append(
-      button("pigeon.remove", "danger", (b) => {
-        if (window.confirm(t("pigeon.confirm_remove", { name: p.name }))) pigeonDo(b, "peers/remove", { did: p.did });
+      button("pigeon.remove", "danger", async (b) => {
+        if (await ask(t("pigeon.confirm_remove", { name: p.name }), "pigeon.remove")) pigeonDo(b, "peers/remove", { did: p.did });
       })
     );
     return card;
@@ -1503,9 +1535,9 @@
       $("#project-edit").open = false;
       change(f.querySelector("button.primary"), "projects/" + state.project, body, () => showProject(state.project));
     });
-    on("#project-delete", "click", (ev) => {
-      const ask = t("memory.confirm_project", { n: $("#project-form").dataset.count });
-      if (window.confirm(ask)) change(ev.target, "projects/" + state.project + "/delete", {}, showProjects);
+    on("#project-delete", "click", async (ev) => {
+      const text = t("memory.confirm_project", { n: $("#project-form").dataset.count });
+      if (await ask(text, "memory.delete")) change(ev.target, "projects/" + state.project + "/delete", {}, showProjects);
     });
 
     on("#detect", "click", (ev) => busy(ev.target, detect));
