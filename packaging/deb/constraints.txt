@@ -82,7 +82,7 @@ trio-typing==0.10.0
 trio-websocket==0.12.2
 typer==0.25.1
 types-protobuf==7.34.1.20260508
-types-requests==2.33.0.20260508
+types-requests==2.33.0.20261030
 typing-extensions==4.16.0
 typing-inspection==0.4.2
 u-msgpack-python==2.8.0
